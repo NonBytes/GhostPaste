@@ -1,0 +1,139 @@
+import Foundation
+
+struct MaskReplacement: Identifiable {
+    let original: String
+    let replacement: String
+    let kind: String
+    let occurrences: Int
+    let isMasked: Bool
+    var id: String { kind + ":" + original }
+}
+
+struct MaskTextSegment {
+    let text: String
+    let replacementID: String?
+}
+
+struct MaskResult {
+    let text: String
+    let counts: [String: Int]
+    let replacements: [MaskReplacement]
+    let segments: [MaskTextSegment]
+}
+
+enum Masker {
+    // Specific patterns run first so broad numeric rules cannot split credentials.
+    static let rules: [(String, String)] = [
+        ("PRIVATE_KEY", #"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )?PRIVATE KEY-----"#),
+        ("SECRET", #"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+"#),
+        ("SECRET", #"(?i)\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|authorization|cookie|set-cookie)\b["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)"#),
+        ("SECRET", #"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16})\b"#),
+        ("SECRET", #"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"#),
+        ("EMAIL", #"(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#),
+        ("URL", #"(?i)\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^\s<>"']+"#),
+        // Dotted hostnames also appear without a scheme in scan reports, DNS and TLS logs.
+        // Require a letter-based or punycode final label to leave IPs and versions to other rules.
+        ("DOMAIN", #"(?i)(?<![\p{L}\p{M}\p{N}_-])(?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.)+(?:[\p{L}][\p{L}\p{M}]{1,62}|xn--[a-z0-9](?:[a-z0-9-]{0,57}[a-z0-9])?)(?![\p{L}\p{M}\p{N}_-])"#),
+        ("IP", #"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w.])"#),
+        ("IP", #"(?i)(?<![\w:])(?:[a-f0-9]{1,4}:){7}[a-f0-9]{1,4}(?![\w:])|(?<![\w:])(?:[a-f0-9]{1,4}:){0,6}::(?:[a-f0-9]{1,4}:){0,6}[a-f0-9]{0,4}(?![\w:])"#),
+        ("ID", #"(?<!\d)\d[ -]?\d{4}[ -]?\d{5}[ -]?\d{2}[ -]?\d(?!\d)"#),
+        ("PHONE", #"(?<![\w])(?:\+66[ -]?[1-9]|0[2689])[ -]?\d{3}[ -]?\d{4}(?!\d)"#),
+        ("NUMBER", #"(?<![\w])\d(?:[ -]?\d){8,18}(?![\w])"#)
+    ]
+
+    static func mask(_ input: String, custom: String, automatic: Bool = true,
+                     excluded: Set<String> = [], regexRules: [RegexRule] = []) -> MaskResult {
+        var text = input
+        var counts: [String: Int] = [:]
+        var replacements: [String: String] = [:]
+        // Private-use sentinels avoid re-matching placeholders and custom values.
+        var prefix = "\u{E000}"
+        while input.contains(prefix) { prefix += "\u{E000}" }
+        var pending: [(sentinel: String, label: String, original: String, kind: String)] = []
+        func placeholder(_ value: String, kind: String) -> String {
+            let key = kind + ":" + value
+            if let existing = replacements[key] { return existing }
+            counts[kind, default: 0] += 1
+            let label = "[\(kind)_\(counts[kind]!)]"
+            let sentinel = prefix + String(UnicodeScalar(0xF0000 + pending.count)!) + prefix
+            replacements[key] = sentinel
+            var original = value
+            for previous in pending.reversed() {
+                original = original.replacingOccurrences(of: previous.sentinel, with: previous.original)
+            }
+            pending.append((sentinel, label, original, kind))
+            return sentinel
+        }
+        // Explicit regex rules run before literal words and built-in detection.
+        // Replace the whole match; zero-length matches do not represent data.
+        for rule in regexRules where rule.isEnabled && rule.validationError == nil {
+            guard let regex = try? NSRegularExpression(pattern: rule.pattern) else { continue }
+            for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+                guard match.range.length > 0, let range = Range(match.range, in: text) else { continue }
+                let value = String(text[range])
+                text.replaceSubrange(range, with: placeholder(value, kind: rule.kind))
+            }
+        }
+        let lines: [String] = custom.components(separatedBy: CharacterSet.newlines)
+        let trimmed: [String] = lines.map { $0.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines) }
+        let unique: Set<String> = Set(trimmed.filter { !$0.isEmpty })
+        let customValues: [String] = unique.sorted { left, right in
+            if left.count == right.count { return left < right }
+            return left.count > right.count
+        }
+        for value in customValues {
+            let regex = try! NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: value))
+            for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+                guard let range = Range(match.range, in: text) else { continue }
+                text.replaceSubrange(range, with: placeholder(value, kind: "CUSTOM"))
+            }
+        }
+        if automatic {
+            for (kind, pattern) in rules {
+                guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+                for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+                    guard let range = Range(match.range, in: text) else { continue }
+                    let value = String(text[range])
+                    text.replaceSubrange(range, with: placeholder(value, kind: kind))
+                }
+            }
+        }
+        // Only report replacements still present in the final output. A broader rule
+        // can consume an earlier match, such as a custom name inside a URL.
+        var visible: [MaskReplacement] = []
+        var visibleCounts: [String: Int] = [:]
+        for entry in pending {
+            let occurrences = text.components(separatedBy: entry.sentinel).count - 1
+            guard occurrences > 0 else { continue }
+            let isMasked = !excluded.contains(entry.kind + ":" + entry.original)
+            visible.append(MaskReplacement(original: entry.original, replacement: entry.label,
+                                           kind: entry.kind, occurrences: occurrences, isMasked: isMasked))
+            if isMasked { visibleCounts[entry.kind, default: 0] += 1 }
+        }
+        // Resolve exclusions only after detection so an unmasked URL is not
+        // immediately matched again as a domain, IP, or custom value.
+        var segments: [MaskTextSegment] = []
+        // Resolve in one pass and retain which spans were actually generated.
+        // Literal text resembling [IP_1] must not be highlighted as a replacement.
+        let entries = Dictionary(uniqueKeysWithValues: pending.map { ($0.sentinel, $0) })
+        let pattern = NSRegularExpression.escapedPattern(for: prefix) + "." + NSRegularExpression.escapedPattern(for: prefix)
+        let regex = try! NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators)
+        var cursor = text.startIndex
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(match.range, in: text), let entry = entries[String(text[range])] else { continue }
+            if cursor < range.lowerBound {
+                segments.append(MaskTextSegment(text: String(text[cursor..<range.lowerBound]), replacementID: nil))
+            }
+            let id = entry.kind + ":" + entry.original
+            let masked = !excluded.contains(id)
+            segments.append(MaskTextSegment(text: masked ? entry.label : entry.original,
+                                            replacementID: masked ? id : nil))
+            cursor = range.upperBound
+        }
+        if cursor < text.endIndex {
+            segments.append(MaskTextSegment(text: String(text[cursor...]), replacementID: nil))
+        }
+        text = segments.map(\.text).joined()
+        return MaskResult(text: text, counts: visibleCounts, replacements: visible, segments: segments)
+    }
+}

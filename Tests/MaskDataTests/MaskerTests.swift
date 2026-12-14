@@ -1,0 +1,126 @@
+import Testing
+@testable import MaskData
+
+@Test func masksPersonalAndLogData() {
+    let input = "สมชาย test@example.com 081-234-5678 1-2345-67890-12-3 192.168.1.10 https://client.example/path token=abcdef1234567890"
+    let result = Masker.mask(input, custom: "สมชาย")
+    for value in ["สมชาย", "test@example.com", "081-234-5678", "1-2345-67890-12-3", "192.168.1.10", "client.example", "abcdef1234567890"] {
+        #expect(!result.text.contains(value))
+    }
+    #expect(result.counts["EMAIL"] == 1)
+    #expect(result.counts["CUSTOM"] == 1)
+}
+
+@Test func repeatedValuesSharePlaceholder() {
+    let result = Masker.mask("a@example.com a@example.com", custom: "")
+    #expect(result.text == "[EMAIL_1] [EMAIL_1]")
+    #expect(result.replacements.count == 1)
+    #expect(result.replacements.first?.original == "a@example.com")
+    #expect(result.replacements.first?.replacement == "[EMAIL_1]")
+    #expect(result.replacements.first?.occurrences == 2)
+}
+
+@Test func comparisonShowsOriginalWhenRulesOverlap() {
+    let result = Masker.mask("https://customer.example/path", custom: "customer")
+    #expect(result.replacements.count == 1)
+    #expect(result.replacements.first?.original == "https://customer.example/path")
+    #expect(result.replacements.first?.replacement == "[URL_1]")
+    #expect(result.counts == ["URL": 1])
+}
+
+@Test func comparisonClearsWithInput() {
+    let result = Masker.mask("", custom: "customer")
+    #expect(result.replacements.isEmpty)
+    #expect(result.counts.isEmpty)
+}
+
+@Test func customValuesAreLiteralAndLongestFirst() {
+    let result = Masker.mask("คุณสมชาย (a+b) คุณสมชาย", custom: "สมชาย\nคุณสมชาย\n(a+b)", automatic: false)
+    #expect(!result.text.contains("สมชาย"))
+    #expect(!result.text.contains("a+b"))
+    #expect(result.counts["CUSTOM"] == 2)
+}
+
+@Test func preservesOrdinaryContext() {
+    #expect(Masker.mask("Request failed with status 500 on line 42", custom: "").text == "Request failed with status 500 on line 42")
+}
+
+@Test func masksMultilineKeysAndJSONSecrets() {
+    let input = "{\"password\": \"my secret value\"}\n-----BEGIN PRIVATE KEY-----\nabc123\n-----END PRIVATE KEY-----"
+    let result = Masker.mask(input, custom: "")
+    #expect(!result.text.contains("my secret value"))
+    #expect(!result.text.contains("abc123"))
+}
+
+@Test func masksBareDomainsInScanReports() {
+    let input = """
+    Starting Nmap 7.993 ( https://nmap.org )
+    Nmap scan report for www.client.example.go.th (192.168.7.100)
+    3306/tcp open mysql
+    """
+    let result = Masker.mask(input, custom: "")
+    #expect(result.text.contains("Nmap scan report for [DOMAIN_1] ([IP_1])"))
+    #expect(!result.text.contains("client"))
+    #expect(result.text.contains("Nmap 7.993"))
+    #expect(result.text.contains("3306/tcp open mysql"))
+}
+
+@Test func masksDomainVariants() {
+    for domain in ["example.com", "api.customer.co.th", "db-01.customer.internal", "EXAMPLE.COM", "xn--bcher-kva.de", "ลูกค้า.ไทย"] {
+        let result = Masker.mask("host=\(domain):443 (\(domain).)", custom: "")
+        #expect(!result.text.contains(domain))
+        #expect(result.text == "host=[DOMAIN_1]:443 ([DOMAIN_1].)")
+        #expect(result.counts["DOMAIN"] == 1)
+    }
+}
+
+@Test func domainRulePreservesOtherCategoriesAndCanBeDisabled() {
+    let result = Masker.mask("user@example.com https://example.com/path 192.168.1.1 7.993", custom: "")
+    #expect(result.text == "[EMAIL_1] [URL_1] [IP_1] 7.993")
+    #expect(Masker.mask("example.com", custom: "", automatic: false).text == "example.com")
+}
+
+@Test func canUnmaskOneValueWithoutRemovingItsCard() {
+    let input = "a@example.com a@example.com 192.168.1.1"
+    let baseline = Masker.mask(input, custom: "")
+    let email = baseline.replacements.first { $0.kind == "EMAIL" }!
+    let result = Masker.mask(input, custom: "", excluded: [email.id])
+    #expect(result.text == "a@example.com a@example.com [IP_1]")
+    #expect(result.replacements.count == 2)
+    #expect(result.replacements.first { $0.id == email.id }?.isMasked == false)
+    #expect(result.replacements.first { $0.id == email.id }?.occurrences == 2)
+    #expect(result.counts == ["IP": 1])
+    #expect(Masker.mask(input, custom: "").text == baseline.text)
+}
+
+@Test func excludedURLIsNotRemaskedByDomainRule() {
+    let input = "https://customer.example/path"
+    let initial = Masker.mask(input, custom: "customer")
+    let result = Masker.mask(input, custom: "customer", excluded: [initial.replacements[0].id])
+    #expect(result.text == input)
+    #expect(result.counts.isEmpty)
+    #expect(result.replacements.count == 1)
+}
+
+@Test func exclusionFollowsValueWhenPlaceholderNumberChanges() {
+    let initial = Masker.mask("first@example.com", custom: "")
+    let result = Masker.mask("first@example.com second@example.com", custom: "", excluded: [initial.replacements[0].id])
+    #expect(result.text == "first@example.com [EMAIL_1]")
+    #expect(result.replacements.first { $0.original == "second@example.com" }?.isMasked == true)
+}
+
+@Test func previewSpansDistinguishGeneratedAndLiteralPlaceholders() {
+    let result = Masker.mask("literal [IP_1] and 192.168.1.1 twice 192.168.1.1", custom: "")
+    #expect(result.segments.map(\.text).joined() == result.text)
+    let marked = result.segments.filter { $0.replacementID != nil }
+    #expect(marked.count == 2)
+    #expect(marked.allSatisfy { $0.text == "[IP_1]" && $0.replacementID == "IP:192.168.1.1" })
+    #expect(result.segments.first?.replacementID == nil)
+    #expect(result.segments.first?.text.contains("literal [IP_1]") == true)
+}
+
+@Test func unmaskedValuesHaveNoHighlightSpan() {
+    let result = Masker.mask("ภาษาไทย 😀 192.168.1.1", custom: "", excluded: ["IP:192.168.1.1"])
+    #expect(result.text == "ภาษาไทย 😀 192.168.1.1")
+    #expect(result.segments.allSatisfy { $0.replacementID == nil })
+}
