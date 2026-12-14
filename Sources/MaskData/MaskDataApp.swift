@@ -9,9 +9,9 @@ enum Theme {
 }
 
 @main
-struct PromptShieldApp: App {
+struct RedactLensApp: App {
     var body: some Scene {
-        WindowGroup("PromptShield") {
+        WindowGroup("RedactLens") {
             ContentView()
                 .preferredColorScheme(.light)
         }
@@ -39,9 +39,9 @@ struct ContentView: View {
                 Image(nsImage: Brand.icon)
                     .resizable().interpolation(.high)
                     .frame(width: 48, height: 48)
-                    .accessibilityLabel("PromptShield")
+                    .accessibilityLabel("RedactLens")
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("PromptShield").font(.title.bold())
+                    Text("RedactLens").font(.title.bold())
                     Text(L("เตรียมข้อความก่อนส่งให้ AI", "Prepare text before sending it to AI")).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -419,8 +419,8 @@ private enum MaskColors {
 private enum Brand {
     static var icon: NSImage {
         let local = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("Assets/PromptShield.png")
-        let url = Bundle.main.url(forResource: "PromptShield", withExtension: "png") ?? local
-        return NSImage(contentsOf: url) ?? NSImage(systemSymbolName: "shield.fill", accessibilityDescription: "PromptShield")!
+            .appendingPathComponent("Assets/RedactLens.png")
+        let url = Bundle.main.url(forResource: "RedactLens", withExtension: "png") ?? local
+        return NSImage(contentsOf: url) ?? NSImage(systemSymbolName: "shield.fill", accessibilityDescription: "RedactLens")!
     }
 }

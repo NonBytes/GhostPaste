@@ -12,19 +12,23 @@ NSRect(x: 0, y: 0, width: size, height: size).fill()
 let tile = NSBezierPath(roundedRect: NSRect(x: 72, y: 72, width: 880, height: 880), xRadius: 200, yRadius: 200)
 NSGradient(starting: NSColor(srgbRed: 0.05, green: 0.55, blue: 1, alpha: 1),
            ending: NSColor(srgbRed: 0.13, green: 0.26, blue: 0.78, alpha: 1))!.draw(in: tile, angle: -70)
-let shield = NSBezierPath()
-shield.move(to: NSPoint(x: 512, y: 812))
-shield.line(to: NSPoint(x: 752, y: 720))
-shield.line(to: NSPoint(x: 752, y: 510))
-shield.curve(to: NSPoint(x: 512, y: 238), controlPoint1: NSPoint(x: 752, y: 365), controlPoint2: NSPoint(x: 628, y: 282))
-shield.curve(to: NSPoint(x: 272, y: 510), controlPoint1: NSPoint(x: 396, y: 282), controlPoint2: NSPoint(x: 272, y: 365))
-shield.line(to: NSPoint(x: 272, y: 720))
-shield.close()
+// Lens ring with a short handle, containing two redaction bars.
+let handle = NSBezierPath()
+handle.move(to: NSPoint(x: 640, y: 370))
+handle.line(to: NSPoint(x: 770, y: 240))
+handle.lineWidth = 88
+handle.lineCapStyle = .round
+NSColor.white.setStroke()
+handle.stroke()
+let lens = NSBezierPath(ovalIn: NSRect(x: 235, y: 335, width: 480, height: 480))
+lens.lineWidth = 62
+NSColor.white.setStroke()
+lens.stroke()
 NSColor.white.setFill()
-shield.fill()
-NSColor(srgbRed: 0.10, green: 0.39, blue: 0.88, alpha: 1).setFill()
-NSBezierPath(roundedRect: NSRect(x: 356, y: 570, width: 312, height: 60), xRadius: 20, yRadius: 20).fill()
-NSBezierPath(roundedRect: NSRect(x: 356, y: 470, width: 200, height: 60), xRadius: 20, yRadius: 20).fill()
-for x in [590, 636] { NSBezierPath(ovalIn: NSRect(x: x, y: 485, width: 30, height: 30)).fill() }
+NSBezierPath(roundedRect: NSRect(x: 330, y: 595, width: 290, height: 52), xRadius: 16, yRadius: 16).fill()
+NSBezierPath(roundedRect: NSRect(x: 330, y: 505, width: 180, height: 52), xRadius: 16, yRadius: 16).fill()
+for x in [540, 590] {
+    NSBezierPath(ovalIn: NSRect(x: x, y: 517, width: 28, height: 28)).fill()
+}
 NSGraphicsContext.restoreGraphicsState()
 try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: output))

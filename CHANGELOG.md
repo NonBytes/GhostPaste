@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 2026-12-14
+
+- Rename the app and repository to RedactLens.
+- New lens-and-redaction logo for the app, Dock, and Finder.
+- Update documentation, export filenames, and release packaging.
+- Keep the existing bundle identifier to preserve language preferences.
+
 ## 0.2.0 — 2026-12-14
 
 First public release; bumps the initial local prototype from 0.1.0.

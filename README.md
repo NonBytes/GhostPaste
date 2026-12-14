@@ -1,6 +1,6 @@
-# PromptShield
+# RedactLens
 
-![PromptShield icon](Assets/PromptShield.png)
+![RedactLens icon](Assets/RedactLens.png)
 
 A native macOS app to mask customer information and secrets before pasting text into an AI agent. Built with SwiftUI; supports Thai and English.
 
@@ -17,7 +17,7 @@ A native macOS app to mask customer information and secrets before pasting text 
 
 ## Download
 
-Download the ZIP from [Releases](https://github.com/NonBytes/PromptShield/releases), unzip it, and move `PromptShield.app` to Applications.
+Download the ZIP from [Releases](https://github.com/NonBytes/RedactLens/releases), unzip it, and move `RedactLens.app` to Applications.
 
 The current prebuilt release targets **Apple Silicon** and requires **macOS 14 or later**. It is ad-hoc signed, not Developer ID signed or notarized; macOS may require approval in System Settings → Privacy & Security. You can also build from source below.
 
@@ -26,13 +26,13 @@ The current prebuilt release targets **Apple Silicon** and requires **macOS 14 o
 Requires Xcode / its Swift toolchain with **Swift 6.0+**, Python 3, and macOS command-line tools (`sips`, `codesign`, and `zsh`). No third-party Swift packages are required.
 
 ```sh
-git clone https://github.com/NonBytes/PromptShield.git
-cd PromptShield
+git clone https://github.com/NonBytes/RedactLens.git
+cd RedactLens
 zsh scripts/build-app.sh
-open dist/PromptShield.app
+open dist/RedactLens.app
 ```
 
-For development, run `swift run` from the repository root. The internal Swift package/executable target is named `MaskData`; the packaged app is named PromptShield. Builds target the host architecture.
+For development, run `swift run` from the repository root. The internal Swift package/executable target is named `MaskData`; the packaged app is named RedactLens. Builds target the host architecture.
 
 ```sh
 swift test
@@ -79,7 +79,7 @@ Enabled custom rules run in table order before exact-match words and built-in de
 
 ## ภาษาไทย
 
-PromptShield ช่วยปิดบังข้อมูลลูกค้าและข้อมูลลับในเครื่องก่อนนำไปถาม AI: วางข้อความ → ตรวจผลและการ์ดเปรียบเทียบ → เลือก Mask แต่ละค่า → คัดลอกข้อความสำหรับ AI
+RedactLens ช่วยปิดบังข้อมูลลูกค้าและข้อมูลลับในเครื่องก่อนนำไปถาม AI: วางข้อความ → ตรวจผลและการ์ดเปรียบเทียบ → เลือก Mask แต่ละค่า → คัดลอกข้อความสำหรับ AI
 
 เพิ่มคำเฉพาะผ่าน **จัดการคำที่ต้อง Mask** หรือนำเข้าไฟล์ข้อความหนึ่งค่าต่อบรรทัด และส่งออกรายการไว้ใช้ครั้งถัดไปได้ เพิ่มกฎรูปแบบข้อมูลผ่าน **Regex Rules** พร้อมทดลองก่อนบันทึก เปลี่ยนภาษาได้ด้วยธง 🇹🇭 / 🇬🇧
 
@@ -91,7 +91,7 @@ Version is tracked in `VERSION`. To build a release archive:
 
 ```sh
 zsh scripts/build-app.sh
-ditto -c -k --sequesterRsrc --keepParent dist/PromptShield.app dist/PromptShield-0.2.0-macos-arm64.zip
+ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.2.1-macos-arm64.zip
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for the pre-publication review scope.
