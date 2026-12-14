@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3 — 2026-12-15
+
+- Widen secret detection: compound keys like FORM_PASSWORD or AUTO_LOGIN_PASSWORD are now recognized, and versioned encrypted blobs (`v2:...`) are detected regardless of key name.
+- Add a table view for detected values, opened from the count badge, with per-row and bulk Mask/Unmask controls and row selection matching the masking-words manager.
+- Fix the "Delete selected" button wrapping to two lines in the masking-words manager.
+
 ## 0.2.2 — 2026-12-14
 
 - Remove the Thai interface language; the app is now English-only.
