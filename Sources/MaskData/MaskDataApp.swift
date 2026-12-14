@@ -16,15 +16,28 @@ struct RedactLensApp: App {
                 .preferredColorScheme(.light)
         }
         .defaultSize(width: 1380, height: 840)
+        .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About RedactLens") {
+                    let credits = NSMutableAttributedString(string: "GitHub · NonBytes/RedactLens")
+                    credits.addAttributes([
+                        .link: URL(string: "https://github.com/NonBytes/RedactLens")!,
+                        .font: NSFont.systemFont(ofSize: 12)
+                    ], range: NSRange(location: 0, length: credits.length))
+                    NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
+                }
+            }
+        }
     }
 }
 
 struct ContentView: View {
-    @AppStorage("appLanguage") private var language = "th"
     @State private var source = ""
     @State private var custom = ""
     @State private var wordsWindow: NSWindow?
     @State private var regexWindow: NSWindow?
+    @State private var textWindow: NSWindow?
+    @State private var editedOutput: String?
     @State private var regexRules: [RegexRule] = []
     @State private var automatic = true
     @State private var copied = false
@@ -42,25 +55,17 @@ struct ContentView: View {
                     .accessibilityLabel("RedactLens")
                 VStack(alignment: .leading, spacing: 3) {
                     Text("RedactLens").font(.title.bold())
-                    Text(L("เตรียมข้อความก่อนส่งให้ AI", "Prepare text before sending it to AI")).foregroundStyle(.secondary)
+                    Text("Prepare text before sending it to AI").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Picker("Language / ภาษา", selection: $language) {
-                    Text("🇹🇭").tag("th").accessibilityLabel("ไทย")
-                    Text("🇬🇧").tag("en").accessibilityLabel("English")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 96)
-                .accessibilityLabel("Language / ภาษา")
             }
 
             HStack(spacing: 0) {
-                summary(L("ข้อความต้นฉบับ", "Original text"), value: L("\(source.count) ตัวอักษร", "\(source.count) characters"))
+                summary("Original text", value: "\(source.count) characters")
                 Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
-                summary(L("ค่าที่ปิดบัง", "Masked values"), value: L("\(result.counts.values.reduce(0, +)) ค่า", "\(result.counts.values.reduce(0, +)) values"))
+                summary("Masked values", value: "\(result.counts.values.reduce(0, +)) values")
                 Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
-                summary(L("การตรวจจับอัตโนมัติ", "Automatic detection"), value: automatic ? L("เปิดใช้งาน", "Enabled") : L("ปิดใช้งาน", "Disabled"))
+                summary("Automatic detection", value: automatic ? "Enabled" : "Disabled")
             }
             .padding(.vertical, 16)
             .foregroundStyle(.white)
@@ -69,9 +74,9 @@ struct ContentView: View {
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text(L("ข้อความต้นฉบับ", "Original text")).font(.headline)
+                        Text("Original text").font(.headline)
                         Spacer()
-                        Button(L("วางจากคลิปบอร์ด", "Paste from clipboard"), systemImage: "doc.on.clipboard") {
+                        Button("Paste from clipboard", systemImage: "doc.on.clipboard") {
                             excluded.removeAll()
                             source = NSPasteboard.general.string(forType: .string) ?? ""
                         }
@@ -81,12 +86,18 @@ struct ContentView: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text(L("ข้อความสำหรับ AI", "Text for AI")).font(.headline)
+                        Text("Text for AI").font(.headline)
                         Spacer()
-                        Text(L("\(result.counts.values.reduce(0, +)) ค่าที่แทน", "\(result.counts.values.reduce(0, +)) masked"))
+                        Text(editedOutput == nil ? "\(result.counts.values.reduce(0, +)) masked" : "Edited")
                             .font(.caption.weight(.semibold)).foregroundStyle(Theme.blue)
                             .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(Theme.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
+                        Button { openTextWindow() } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        }
+                        .buttonStyle(ActionButtonStyle())
+                        .help("Expand and edit text")
+                        .accessibilityLabel("Expand and edit text")
                     }.frame(height: 36)
                     ScrollView {
                         Text(previewText)
@@ -104,18 +115,18 @@ struct ContentView: View {
             .frame(minHeight: 260)
 
             VStack(alignment: .leading, spacing: 10) {
-                Toggle(L("ตรวจจับข้อมูลส่วนบุคคลและข้อมูลจาก log อัตโนมัติ", "Automatically detect personal data and log secrets"), isOn: $automatic)
+                Toggle("Automatically detect personal data and log secrets", isOn: $automatic)
                     .toggleStyle(.switch)
-                Text(L("อีเมล • เบอร์โทรไทย • เลขบัตร • ตัวเลขยาว • IP • URL / Domain • token / password / API key", "Email • Thai phone • ID • Long numbers • IP • URL / Domain • Token / Password / API key"))
+                Text("Email • Thai phone • ID • Long numbers • IP • URL / Domain • Token / Password / API key")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(L("ข้อมูลที่ต้องแทนเพิ่มเติม", "Custom masking")).font(.headline)
-                        Text(L("\(CustomWords.values(in: custom).count) คำ • ชื่อลูกค้า บริษัท ที่อยู่ หรือข้อมูลเฉพาะ", "\(CustomWords.values(in: custom).count) words • Customer names, companies, addresses, or other values"))
+                        Text("Custom masking").font(.headline)
+                        Text("\(CustomWords.values(in: custom).count) words • Customer names, companies, addresses, or other values")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(L("จัดการคำที่ต้อง Mask", "Manage masking words"), systemImage: "list.bullet.rectangle") {
+                    Button("Manage masking words", systemImage: "list.bullet.rectangle") {
                         openWordsWindow()
                     }
                     .buttonStyle(ActionButtonStyle())
@@ -128,13 +139,14 @@ struct ContentView: View {
             .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
             HStack {
-                Label(L("ตรวจทานผลก่อนส่งเสมอ ระบบอาจตรวจจับข้อมูลได้ไม่ครบ", "Review before sending. Detection may miss sensitive data."), systemImage: "eye")
+                Label("Review before sending. Detection may miss sensitive data.", systemImage: "eye")
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing: 10) {
-                Button(L("ล้างข้อมูล", "Clear data"), systemImage: "trash", role: .destructive) {
+                Button("Clear data", systemImage: "trash", role: .destructive) {
                     source = ""
                     custom = ""
+                    editedOutput = nil
                     excluded.removeAll()
                     copied = false
                     if NSPasteboard.general.changeCount == clipboardChange {
@@ -143,9 +155,9 @@ struct ContentView: View {
                     clipboardChange = nil
                 }
                 .buttonStyle(ActionButtonStyle())
-                Button(copied ? L("คัดลอกแล้ว", "Copied") : L("คัดลอกสำหรับ AI", "Copy for AI"), systemImage: copied ? "checkmark" : "doc.on.doc") {
+                Button(copied ? "Copied" : "Copy for AI", systemImage: copied ? "checkmark" : "doc.on.doc") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(result.text, forType: .string)
+                    NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
                     clipboardChange = NSPasteboard.general.changeCount
                     copied = true
                 }
@@ -163,14 +175,48 @@ struct ContentView: View {
         .frame(minWidth: 1220, minHeight: 780)
         .background(Theme.background)
         .tint(Theme.blue)
-        .onChange(of: source) { copied = false }
-        .onChange(of: custom) { copied = false }
-        .onChange(of: regexRules) { copied = false }
-        .onChange(of: automatic) { copied = false }
-        .onChange(of: excluded) { copied = false }
-        .onChange(of: language) {
-            wordsWindow?.title = L("จัดการคำที่ต้อง Mask", "Manage masking words")
+        .onChange(of: source) { copied = false; editedOutput = nil }
+        .onChange(of: custom) { copied = false; editedOutput = nil }
+        .onChange(of: regexRules) { copied = false; editedOutput = nil }
+        .onChange(of: automatic) { copied = false; editedOutput = nil }
+        .onChange(of: excluded) { copied = false; editedOutput = nil }
+    }
+
+    private func openTextWindow() {
+        if let textWindow, textWindow.isVisible {
+            textWindow.makeKeyAndOrderFront(nil)
+            return
         }
+        let base = result.text
+        let originalSource = source
+        let originalCustom = custom
+        let originalRules = regexRules
+        let originalAutomatic = automatic
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 800),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              backing: .buffered, defer: false)
+        window.title = "Edit text for AI"
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width: 1060, height: 560)
+        window.contentViewController = NSHostingController(rootView: ExpandedTextEditor(
+            initialText: editedOutput ?? base,
+            source: $source, custom: $custom, automatic: $automatic, rules: $regexRules, excluded: $excluded,
+            apply: { text in
+                guard source == originalSource, custom == originalCustom,
+                      regexRules == originalRules, automatic == originalAutomatic else { return false }
+                editedOutput = text
+                copied = false
+                return true
+            },
+            close: { [weak window] in window?.close() },
+            onCopy: {
+                clipboardChange = NSPasteboard.general.changeCount
+                copied = true
+            }
+        ).preferredColorScheme(.light))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        textWindow = window
     }
 
     private func openRegexWindow() {
@@ -199,7 +245,7 @@ struct ContentView: View {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = L("จัดการคำที่ต้อง Mask", "Manage masking words")
+        window.title = "Manage masking words"
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 620, height: 420)
         window.contentViewController = NSHostingController(rootView:
@@ -210,9 +256,24 @@ struct ContentView: View {
     }
 
     private var previewText: AttributedString {
+        if let editedOutput {
+            var attributed = AttributedString(editedOutput)
+            for (index, entry) in result.replacements.enumerated() where entry.isMasked {
+                var cursor = attributed.startIndex
+                while cursor < attributed.endIndex,
+                      let range = attributed[cursor...].range(of: entry.replacement) {
+                    let color = MaskColors.color(at: index)
+                    attributed[range].foregroundColor = color
+                    attributed[range].backgroundColor = color.opacity(0.1)
+                    attributed[range].font = .system(.body, design: .monospaced).bold()
+                    cursor = range.upperBound
+                }
+            }
+            return attributed
+        }
         let current = result
         if current.text.isEmpty {
-            var empty = AttributedString(L("ข้อความที่ปิดบังแล้วจะแสดงที่นี่", "Masked text will appear here"))
+            var empty = AttributedString("Masked text will appear here")
             empty.foregroundColor = .secondary
             return empty
         }
@@ -254,6 +315,7 @@ struct ContentView: View {
 
 struct ActionButtonStyle: ButtonStyle {
     var primary = false
+    var selected = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
@@ -268,7 +330,7 @@ struct ActionButtonStyle: ButtonStyle {
             .frame(height: 36)
             .background {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(primary ? Theme.blue : Color.white)
+                    .fill(primary ? Theme.blue : (selected ? Theme.blue.opacity(0.06) : Color.white))
                     .overlay {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .fill(Color.black.opacity(configuration.isPressed ? 0.10 : (hovering ? 0.04 : 0)))
@@ -276,7 +338,7 @@ struct ActionButtonStyle: ButtonStyle {
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(primary ? Color.black.opacity(0.04) : Theme.border.opacity(0.8))
+                    .strokeBorder(selected ? Theme.blue.opacity(0.6) : (primary ? Color.black.opacity(0.04) : Theme.border.opacity(0.8)))
             }
             .shadow(color: .black.opacity(primary ? 0.08 : 0.025), radius: 2, y: 1)
             .opacity(isEnabled ? 1 : 0.45)
@@ -287,31 +349,49 @@ struct ActionButtonStyle: ButtonStyle {
     }
 }
 
-private struct ComparisonView: View {
-    @AppStorage("appLanguage") private var language = "th"
+struct ComparisonView: View {
     let replacements: [MaskReplacement]
     @Binding var excluded: Set<String>
+    private var allMasked: Bool {
+        !replacements.isEmpty && replacements.allSatisfy { !excluded.contains($0.id) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label(L("รายการที่ตรวจพบ", "Detected values"), systemImage: "rectangle.stack")
+                Label("Detected values", systemImage: "rectangle.stack")
                     .font(.headline)
                 Spacer()
+                if !replacements.isEmpty {
+                    Button {
+                        if allMasked { excluded.formUnion(replacements.map(\.id)) }
+                        else { excluded.subtract(replacements.map(\.id)) }
+                    } label: {
+                        Label(allMasked ? "Unmask all" : "Mask all",
+                              systemImage: allMasked ? "eye" : "eye.slash")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.blue)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Theme.blue.opacity(0.1), in: Capsule())
+                    .accessibilityLabel(allMasked ? "Unmask all values" : "Mask all values")
+                }
                 Text("\(replacements.count)")
                     .font(.caption.bold()).foregroundStyle(Theme.blue)
                     .padding(.horizontal, 9).padding(.vertical, 4)
                     .background(Theme.blue.opacity(0.1), in: Capsule())
             }
-            Text(L("เลือก Mask แต่ละค่า ผลลัพธ์และข้อความที่คัดลอกจะเปลี่ยนตาม", "Toggle masking per value. Preview and copied text follow your choices."))
+            Text("Toggle masking per value. Preview and copied text follow your choices.")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             if replacements.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "rectangle.stack.badge.checkmark")
                         .font(.system(size: 30)).foregroundStyle(Theme.blue.opacity(0.6))
-                    Text(L("ยังไม่มีรายการที่แทน", "No masked values yet")).font(.headline)
-                    Text(L("วางข้อความเพื่อดูการเปรียบเทียบที่นี่", "Paste text to see replacements here"))
+                    Text("No masked values yet").font(.headline)
+                    Text("Paste text to see replacements here")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -332,7 +412,7 @@ private struct ComparisonView: View {
                 }
             }
             Divider()
-            Label(L("ค่าที่ปิด Mask จะถูกคัดลอกเป็นข้อมูลเดิม", "Unmasked values are copied as their original text"), systemImage: "info.circle")
+            Label("Unmasked values are copied as their original text", systemImage: "info.circle")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
@@ -342,7 +422,6 @@ private struct ComparisonView: View {
 }
 
 private struct ReplacementCard: View {
-    @AppStorage("appLanguage") private var language = "th"
     let entry: MaskReplacement
     let color: Color
     @Binding var isMasked: Bool
@@ -357,17 +436,22 @@ private struct ReplacementCard: View {
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
                 Spacer()
-                Text(L("พบ \(entry.occurrences) ครั้ง", "\(entry.occurrences) occurrences"))
+                Text("\(entry.occurrences) occurrences")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Toggle(isMasked ? "Mask" : L("ไม่ Mask", "Unmasked"), isOn: $isMasked)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(color)
-                .font(.caption.weight(.medium))
-                .accessibilityLabel(L("ปิดบัง \(entry.kind): \(entry.original)", "Mask \(entry.kind): \(entry.original)"))
+            Button { isMasked.toggle() } label: {
+                Label(isMasked ? "Mask" : "Unmasked",
+                      systemImage: isMasked ? "eye.slash" : "eye")
+                    .labelStyle(.titleAndIcon)
+            }
+            .buttonStyle(.plain)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .background(color.opacity(0.1), in: Capsule())
+            .accessibilityLabel("Mask \(entry.kind): \(entry.original)")
             VStack(alignment: .leading, spacing: 5) {
-                Text(L("ข้อมูลเดิม", "Original value")).font(.caption).foregroundStyle(.secondary)
+                Text("Original value").font(.caption).foregroundStyle(.secondary)
                 Text(entry.original)
                     .font(.system(.callout, design: .monospaced))
                     .textSelection(.enabled)
@@ -375,13 +459,13 @@ private struct ReplacementCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                 if entry.original.count > 70 || entry.original.contains("\n") {
-                    Button(expanded ? L("ย่อข้อมูล", "Show less") : L("แสดงทั้งหมด", "Show all")) { expanded.toggle() }
+                    Button(expanded ? "Show less" : "Show all") { expanded.toggle() }
                         .buttonStyle(.plain).font(.caption).foregroundStyle(color)
                 }
             }
             HStack(spacing: 8) {
                 Image(systemName: isMasked ? "arrow.turn.down.right" : "eye").foregroundStyle(isMasked ? color : .secondary)
-                Text(isMasked ? entry.replacement : L("ใช้ข้อมูลเดิม", "Keep original"))
+                Text(isMasked ? entry.replacement : "Keep original")
                     .font(.system(.callout, design: .monospaced).weight(.semibold))
                     .foregroundStyle(isMasked ? color : .secondary).textSelection(.enabled)
             }
@@ -396,7 +480,7 @@ private struct ReplacementCard: View {
     }
 }
 
-private enum MaskColors {
+enum MaskColors {
     // Dark enough to read on white; assignment includes unmasked cards so
     // switching a value off does not change the colors of the other items.
     static func color(at index: Int) -> Color {

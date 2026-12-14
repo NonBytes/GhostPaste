@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 — 2026-12-14
+
+- Remove the Thai interface language; the app is now English-only.
+- Add an expandable editor for the masked output, with a themed font-size slider and syntax-style highlighting of masked values.
+- Add a "Mask all / Unmask all" control to the detected-values panel.
+- Restyle the per-value Mask switch to match the app's pill-button design.
+
 ## 0.2.1 — 2026-12-14
 
 - Rename the app and repository to RedactLens.

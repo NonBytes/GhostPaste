@@ -2,7 +2,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct CustomWordsView: View {
-    @AppStorage("appLanguage") private var language = "th"
     @Binding var custom: String
     @State private var importing = false
     @State private var exporting = false
@@ -19,8 +18,8 @@ struct CustomWordsView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L("คำที่ต้อง Mask", "Words to mask")).font(.title2.bold())
-                    Text(L("\(words.count) คำ • การเปลี่ยนแปลงมีผลกับพรีวิวทันที", "\(words.count) words • Changes apply immediately"))
+                    Text("Words to mask").font(.title2.bold())
+                    Text("\(words.count) words • Changes apply immediately")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -31,13 +30,13 @@ struct CustomWordsView: View {
                     draft = ""
                     editing = true
                 } label: {
-                    Label(L("เพิ่มคำ", "Add word"), systemImage: "text.cursor")
+                    Label("Add word", systemImage: "text.cursor")
                         .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                         .frame(width: 120)
                 }
                 .buttonStyle(ActionButtonStyle())
                 Button { importing = true } label: {
-                    Label(L("นำเข้าไฟล์", "Import file"), systemImage: "square.and.arrow.down")
+                    Label("Import file", systemImage: "square.and.arrow.down")
                         .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                         .frame(width: 120)
                 }
@@ -47,7 +46,7 @@ struct CustomWordsView: View {
                     exported = false
                     exporting = true
                 } label: {
-                    Label(L("ส่งออกรายการ", "Export list"), systemImage: "square.and.arrow.up")
+                    Label("Export list", systemImage: "square.and.arrow.up")
                         .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                         .frame(width: 120)
                 }
@@ -56,25 +55,25 @@ struct CustomWordsView: View {
                 Spacer()
 
             }
-            Text(L("นำเข้า .txt หรือ .text แบบ UTF-8 / UTF-16 หนึ่งค่าต่อบรรทัด คำซ้ำและบรรทัดว่างจะถูกข้าม", "Import UTF-8 / UTF-16 .txt or .text files, one value per line. Duplicates and blank lines are skipped."))
+            Text("Import UTF-8 / UTF-16 .txt or .text files, one value per line. Duplicates and blank lines are skipped.")
                 .font(.caption).foregroundStyle(.secondary)
             if exported {
-                Label(L("ส่งออกแล้ว", "Exported"), systemImage: "checkmark.circle.fill")
+                Label("Exported", systemImage: "checkmark.circle.fill")
                     .font(.caption).foregroundStyle(Theme.green)
             }
             Table(words, selection: $selected) {
-                TableColumn(L("คำ / ข้อมูลที่ต้องแทน", "Word / value to mask"), value: \.value)
-                TableColumn(L("จัดการ", "Actions")) { row in
+                TableColumn("Word / value to mask", value: \.value)
+                TableColumn("Actions") { row in
                     HStack(spacing: 14) {
                         Button {
                             original = row.value
                             draft = row.value
                             editing = true
                         } label: { Image(systemName: "pencil") }
-                        .help(L("แก้ไขคำ", "Edit word")).accessibilityLabel(L("แก้ไขคำ", "Edit word"))
+                        .help("Edit word").accessibilityLabel("Edit word")
                         Button(role: .destructive) { remove([row.id]) } label: {
                             Image(systemName: "trash")
-                        }.help(L("ลบคำ", "Delete word")).accessibilityLabel(L("ลบคำ", "Delete word"))
+                        }.help("Delete word").accessibilityLabel("Delete word")
                     }.buttonStyle(.borderless)
                 }.width(90)
             }
@@ -84,9 +83,9 @@ struct CustomWordsView: View {
                         Image(systemName: "text.badge.plus")
                             .font(.system(size: 30, weight: .regular))
                             .foregroundStyle(.tertiary)
-                        Text(L("ยังไม่มีคำเพิ่มเติม", "No custom words yet"))
+                        Text("No custom words yet")
                             .font(.headline).foregroundStyle(.secondary)
-                        Text(L("กดเพิ่มคำหรือนำเข้าไฟล์เพื่อเพิ่มข้อมูลที่ต้องแทน", "Add a word or import a file to get started"))
+                        Text("Add a word or import a file to get started")
                             .font(.callout).foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
@@ -98,11 +97,11 @@ struct CustomWordsView: View {
                 }
             }
             HStack {
-                Text(L("คำเก็บในหน่วยความจำ • ส่งออกเพื่อใช้ครั้งหน้า • ไฟล์มีข้อมูลเดิมที่ยังไม่ Mask", "Words stay in memory • Export to reuse • Files contain original values"))
+                Text("Words stay in memory • Export to reuse • Files contain original values")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button(role: .destructive) { remove(selected) } label: {
-                    Label(L("ลบที่เลือก", "Delete selected"), systemImage: "trash").frame(width: 100)
+                    Label("Delete selected", systemImage: "trash").frame(width: 100)
                 }
                 .buttonStyle(ActionButtonStyle())
                 .disabled(selected.isEmpty)
@@ -140,21 +139,21 @@ struct CustomWordsView: View {
                 custom = CustomWords.merging(imported, into: custom)
             } catch { errorMessage = error.localizedDescription }
         }
-        .alert(L("ดำเนินการกับไฟล์ไม่สำเร็จ", "File operation failed"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button(L("ตกลง", "OK")) { errorMessage = nil }
+        .alert("File operation failed", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button("OK") { errorMessage = nil }
         } message: { Text(errorMessage ?? "") }
     }
 
     private var wordEditor: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(original == nil ? L("เพิ่มคำที่ต้อง Mask", "Add a word to mask") : L("แก้ไขคำ", "Edit word")).font(.headline)
-            TextField(L("ชื่อลูกค้า บริษัท หรือข้อมูลที่ต้องแทน", "Customer name, company, or value to mask"), text: $draft)
+            Text(original == nil ? "Add a word to mask" : "Edit word").font(.headline)
+            TextField("Customer name, company, or value to mask", text: $draft)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { if validDraft { save() } }
             HStack {
                 Spacer()
-                Button(L("ยกเลิก", "Cancel")) { editing = false }.keyboardShortcut(.cancelAction)
-                Button(L("บันทึก", "Save")) { save() }.keyboardShortcut(.defaultAction)
+                Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                Button("Save") { save() }.keyboardShortcut(.defaultAction)
                     .disabled(!validDraft)
             }
         }.padding(24).frame(width: 430)
@@ -206,8 +205,8 @@ private enum ImportError: LocalizedError {
     case tooLarge, encoding
     var errorDescription: String? {
         switch self {
-        case .tooLarge: L("รองรับไฟล์ขนาดไม่เกิน 2 MB ต่อไฟล์", "Files must be 2 MB or smaller")
-        case .encoding: L("กรุณาใช้ไฟล์ข้อความ UTF-8 หรือ UTF-16 หนึ่งค่าต่อบรรทัด", "Use a UTF-8 or UTF-16 text file, one value per line")
+        case .tooLarge: "Files must be 2 MB or smaller"
+        case .encoding: "Use a UTF-8 or UTF-16 text file, one value per line"
         }
     }
 }

@@ -2,7 +2,7 @@
 
 <img src="Assets/RedactLens.png" alt="RedactLens icon" width="128" height="128">
 
-A native macOS app to mask customer information and secrets before pasting text into an AI agent. Built with SwiftUI; supports Thai and English.
+A native macOS app to mask customer information and secrets before pasting text into an AI agent. Built with SwiftUI.
 
 ## Features
 
@@ -12,7 +12,6 @@ A native macOS app to mask customer information and secrets before pasting text 
 - Built-in detection for email, Thai phone numbers, ID-shaped and long numbers, IPv4/IPv6, URLs, bare domains, common credentials, JWTs, selected API-key formats, and private-key blocks.
 - Custom exact-match words with add, edit, delete, and text-file import/export.
 - Custom regex rules with validation, sample testing, and enable/disable switches.
-- Thai / English flag selector; language preference is remembered.
 - Local processing, with no network requests or analytics from the app.
 
 ## Download
@@ -70,20 +69,12 @@ Enabled custom rules run in table order before exact-match words and built-in de
 
 ## Privacy and limitations
 
-- Text, replacement mappings, and rule definitions are held in process memory; the app does not automatically save them. Language selection is stored in macOS preferences.
+- Text, replacement mappings, and rule definitions are held in process memory; the app does not automatically save them.
 - File import reads only selected files. Export writes only when requested, to the selected destination.
 - The system clipboard can be read by clipboard managers or shared through Universal Clipboard. Clearing the app cannot erase copies retained elsewhere.
 - Pattern matching can miss sensitive data or redact harmless text. Names, addresses, unusual secrets, and single-label hostnames may need custom words or regex rules. Bare-domain detection can also match filenames such as `report.txt`.
 - Colors and placeholders are for review, not encryption. Always review the preview before sending it to another service.
 - System file dialogs and OS-generated error details follow macOS language settings.
-
-## ภาษาไทย
-
-RedactLens ช่วยปิดบังข้อมูลลูกค้าและข้อมูลลับในเครื่องก่อนนำไปถาม AI: วางข้อความ → ตรวจผลและการ์ดเปรียบเทียบ → เลือก Mask แต่ละค่า → คัดลอกข้อความสำหรับ AI
-
-เพิ่มคำเฉพาะผ่าน **จัดการคำที่ต้อง Mask** หรือนำเข้าไฟล์ข้อความหนึ่งค่าต่อบรรทัด และส่งออกรายการไว้ใช้ครั้งถัดไปได้ เพิ่มกฎรูปแบบข้อมูลผ่าน **Regex Rules** พร้อมทดลองก่อนบันทึก เปลี่ยนภาษาได้ด้วยธง 🇹🇭 / 🇬🇧
-
-รายการคำที่ส่งออกมีข้อมูลต้นฉบับ ควรเก็บในที่เหมาะสม และตรวจทานข้อความก่อนส่งเสมอ เพราะระบบตรวจจับอาจไม่ครบ
 
 ## Release
 
@@ -91,7 +82,7 @@ Version is tracked in `VERSION`. To build a release archive:
 
 ```sh
 zsh scripts/build-app.sh
-ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.2.1-macos-arm64.zip
+ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.2.2-macos-arm64.zip
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for the pre-publication review scope.
