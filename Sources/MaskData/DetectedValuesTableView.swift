@@ -50,18 +50,18 @@ struct DetectedValuesTableView: View {
                         .foregroundStyle(color)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
-                }.width(90)
+                }.width(min: 90, max: 90)
                 TableColumn("Original value") { entry in
                     Text(entry.original)
                         .font(.system(.callout, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
-                }
-                TableColumn("Placeholder", value: \.replacement).width(120)
+                }.width(min: 200, ideal: 200)
+                TableColumn("Placeholder", value: \.replacement).width(min: 120, max: 120)
                 TableColumn("Count") { entry in
                     Text("\(entry.occurrences)").foregroundStyle(.secondary)
-                }.width(60)
+                }.width(min: 60, max: 60)
                 TableColumn("Mask") { entry in
                     Toggle("Mask", isOn: Binding(
                         get: { !excluded.contains(entry.id) },
@@ -73,8 +73,9 @@ struct DetectedValuesTableView: View {
                     .labelsHidden()
                     .toggleStyle(.switch).controlSize(.small)
                     .accessibilityLabel("Mask \(entry.kind): \(entry.original)")
-                }.width(50)
+                }.width(min: 50, max: 50)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 if replacements.isEmpty {
                     VStack(spacing: 12) {
