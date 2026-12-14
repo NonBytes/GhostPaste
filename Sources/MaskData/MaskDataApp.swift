@@ -352,6 +352,7 @@ struct ActionButtonStyle: ButtonStyle {
 struct ComparisonView: View {
     let replacements: [MaskReplacement]
     @Binding var excluded: Set<String>
+    @State private var showingTable = false
     private var allMasked: Bool {
         !replacements.isEmpty && replacements.allSatisfy { !excluded.contains($0.id) }
     }
@@ -378,10 +379,16 @@ struct ComparisonView: View {
                     .background(Theme.blue.opacity(0.1), in: Capsule())
                     .accessibilityLabel(allMasked ? "Unmask all values" : "Mask all values")
                 }
-                Text("\(replacements.count)")
-                    .font(.caption.bold()).foregroundStyle(Theme.blue)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(Theme.blue.opacity(0.1), in: Capsule())
+                Button { showingTable = true } label: {
+                    Text("\(replacements.count)")
+                        .font(.caption.bold()).foregroundStyle(Theme.blue)
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(Theme.blue.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(replacements.isEmpty)
+                .help("Open detected values as a table")
+                .accessibilityLabel("Open detected values as a table")
             }
             Text("Toggle masking per value. Preview and copied text follow your choices.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -418,6 +425,9 @@ struct ComparisonView: View {
         .padding(16)
         .background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.7)))
+        .sheet(isPresented: $showingTable) {
+            DetectedValuesTableView(replacements: replacements, excluded: $excluded)
+        }
     }
 }
 

@@ -26,9 +26,13 @@ enum Masker {
     static let rules: [(String, String)] = [
         ("PRIVATE_KEY", #"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )?PRIVATE KEY-----"#),
         ("SECRET", #"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+"#),
-        ("SECRET", #"(?i)\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|authorization|cookie|set-cookie)\b["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)"#),
+        // Letters-only boundaries (not \b) so keys like FORM_PASSWORD or AUTO_LOGIN_PASSWORD
+        // still match; \b fails there because "_" counts as a word character.
+        ("SECRET", #"(?i)(?<![A-Za-z])(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|authorization|cookie|set-cookie)(?![A-Za-z])["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)"#),
         ("SECRET", #"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16})\b"#),
         ("SECRET", #"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"#),
+        // Versioned encrypted blobs, e.g. "v2:E78dlQqhx..." config values.
+        ("SECRET", #"(?<![\w])v[0-9]+:[A-Za-z0-9+/_-]{6,}={0,2}(?![\w])"#),
         ("EMAIL", #"(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#),
         ("URL", #"(?i)\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^\s<>"']+"#),
         // Dotted hostnames also appear without a scheme in scan reports, DNS and TLS logs.

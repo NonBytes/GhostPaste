@@ -1,0 +1,118 @@
+import SwiftUI
+
+struct DetectedValuesTableView: View {
+    let replacements: [MaskReplacement]
+    @Binding var excluded: Set<String>
+    @State private var selection: Set<String> = []
+    @Environment(\.dismiss) private var dismiss
+
+    private var allMasked: Bool {
+        !replacements.isEmpty && replacements.allSatisfy { !excluded.contains($0.id) }
+    }
+    private var colorByID: [String: Color] {
+        Dictionary(uniqueKeysWithValues: replacements.enumerated().map { ($1.id, MaskColors.color(at: $0)) })
+    }
+    private var selectionAllMasked: Bool {
+        !selection.isEmpty && selection.allSatisfy { !excluded.contains($0) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Detected values").font(.title2.bold())
+                    Text("\(replacements.count) values • Toggle Mask per row")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !replacements.isEmpty {
+                    Button {
+                        if allMasked { excluded.formUnion(replacements.map(\.id)) }
+                        else { excluded.subtract(replacements.map(\.id)) }
+                    } label: {
+                        Label(allMasked ? "Unmask all" : "Mask all",
+                              systemImage: allMasked ? "eye" : "eye.slash")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.blue)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Theme.blue.opacity(0.1), in: Capsule())
+                    .accessibilityLabel(allMasked ? "Unmask all values" : "Mask all values")
+                }
+            }
+            Table(replacements, selection: $selection) {
+                TableColumn("Type") { entry in
+                    let color = colorByID[entry.id] ?? Theme.blue
+                    Text(entry.kind)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(color)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
+                }.width(90)
+                TableColumn("Original value") { entry in
+                    Text(entry.original)
+                        .font(.system(.callout, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+                TableColumn("Placeholder", value: \.replacement).width(120)
+                TableColumn("Count") { entry in
+                    Text("\(entry.occurrences)").foregroundStyle(.secondary)
+                }.width(60)
+                TableColumn("Mask") { entry in
+                    Toggle("Mask", isOn: Binding(
+                        get: { !excluded.contains(entry.id) },
+                        set: { enabled in
+                            if enabled { excluded.remove(entry.id) }
+                            else { excluded.insert(entry.id) }
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch).controlSize(.small)
+                    .accessibilityLabel("Mask \(entry.kind): \(entry.original)")
+                }.width(50)
+            }
+            .overlay {
+                if replacements.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "rectangle.stack.badge.checkmark")
+                            .font(.system(size: 30, weight: .regular))
+                            .foregroundStyle(.tertiary)
+                        Text("No masked values yet").font(.headline).foregroundStyle(.secondary)
+                        Text("Paste text to see replacements here")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .background(Color.white)
+                    .padding(.top, 28)
+                    .allowsHitTesting(false)
+                }
+            }
+            HStack {
+                Label("Unmasked values are copied as their original text", systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if !selection.isEmpty {
+                    Button {
+                        if selectionAllMasked { excluded.formUnion(selection) }
+                        else { excluded.subtract(selection) }
+                    } label: {
+                        Label(selectionAllMasked ? "Unmask selected" : "Mask selected",
+                              systemImage: selectionAllMasked ? "eye" : "eye.slash")
+                    }
+                    .buttonStyle(ActionButtonStyle())
+                }
+                Button("Done") { dismiss() }
+                    .buttonStyle(ActionButtonStyle(primary: true))
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 640, minHeight: 420)
+        .background(Theme.background).tint(Theme.blue)
+    }
+}

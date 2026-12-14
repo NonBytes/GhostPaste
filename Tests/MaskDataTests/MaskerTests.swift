@@ -45,6 +45,22 @@ import Testing
     #expect(Masker.mask("Request failed with status 500 on line 42", custom: "").text == "Request failed with status 500 on line 42")
 }
 
+@Test func masksUnderscoredConfigKeysAndVersionedBlobs() {
+    let input = """
+    DB_SERVER=v2:E78dlQqhxIEk1Hyo04TR
+    USERNAME=v2:H5Ribjjk9jwxfjRZ5QrED
+    FORM_PASSWORD=70263585C348D64B832
+    AUTO_LOGIN_PASSWORD=70263585C348D64B832
+    EXT_PASSWORD=sa
+    DB_PORT=3306
+    """
+    let result = Masker.mask(input, custom: "")
+    for value in ["v2:E78dlQqhxIEk1Hyo04TR", "v2:H5Ribjjk9jwxfjRZ5QrED", "70263585C348D64B832", "PASSWORD=sa"] {
+        #expect(!result.text.contains(value))
+    }
+    #expect(result.text.contains("DB_PORT=3306"))
+}
+
 @Test func masksMultilineKeysAndJSONSecrets() {
     let input = "{\"password\": \"my secret value\"}\n-----BEGIN PRIVATE KEY-----\nabc123\n-----END PRIVATE KEY-----"
     let result = Masker.mask(input, custom: "")

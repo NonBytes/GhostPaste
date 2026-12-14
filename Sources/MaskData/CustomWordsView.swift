@@ -101,7 +101,9 @@ struct CustomWordsView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button(role: .destructive) { remove(selected) } label: {
-                    Label("Delete selected", systemImage: "trash").frame(width: 100)
+                    Label("Delete selected", systemImage: "trash")
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        .frame(width: 130)
                 }
                 .buttonStyle(ActionButtonStyle())
                 .disabled(selected.isEmpty)
