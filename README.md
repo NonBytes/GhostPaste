@@ -1,6 +1,6 @@
 # RedactLens
 
-![RedactLens icon](Assets/RedactLens.png)
+<img src="Assets/RedactLens.png" alt="RedactLens icon" width="128" height="128">
 
 A native macOS app to mask customer information and secrets before pasting text into an AI agent. Built with SwiftUI; supports Thai and English.
 
