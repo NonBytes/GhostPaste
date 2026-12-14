@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4 — 2026-12-15
+
+- Add a "Mask selected / Unmask selected" button to the detected-values table for bulk-toggling just the selected rows.
+- Fix the detected-values table's column sizing: it now reflows correctly when resized, and opens at a size that fits the window instead of overflowing it.
+
 ## 0.2.3 — 2026-12-15
 
 - Widen secret detection: compound keys like FORM_PASSWORD or AUTO_LOGIN_PASSWORD are now recognized, and versioned encrypted blobs (`v2:...`) are detected regardless of key name.

@@ -82,7 +82,7 @@ Version is tracked in `VERSION`. To build a release archive:
 
 ```sh
 zsh scripts/build-app.sh
-ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.2.3-macos-arm64.zip
+ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.2.4-macos-arm64.zip
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for the pre-publication review scope.
