@@ -2,7 +2,15 @@
 
 <img src="Assets/RedactLens.png" alt="RedactLens icon" width="128" height="128">
 
-A native macOS app to mask customer information and secrets before pasting text into an AI agent. Built with SwiftUI.
+A native macOS app to mask customer information and secrets before pasting text or screenshots into an AI agent. Built with SwiftUI.
+
+## Screenshot redaction
+
+Choose Image and paste a screenshot (⌘V), drop a local file, or use Open image (⌘O). Apple Vision runs on-device. Matching OCR lines are covered in black using built-in detection plus your custom words and regex rules. Image mode always runs built-in detection. Rescan resets automatic toggles and retains manual boxes.
+
+Check the preview at higher zoom. Use Show original to compare, then turn it off and drag over any missed content. Check names, Thai text, codes and secrets split across lines manually. Language availability depends on macOS. The first frame of still images up to 40 MP and 16,384 pixels per side is supported.
+
+Enable at least one mask and confirm review to copy or export a flattened PNG. The app renders a fresh opaque bitmap without copying source metadata. Clear image removes the current image and clears its last copy if the clipboard is unchanged. Clipboard managers may retain earlier copies.
 
 ## Features
 
@@ -88,7 +96,7 @@ Version is tracked in `VERSION`. To build a release archive:
 
 ```sh
 zsh scripts/build-app.sh
-ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.2.5-macos-arm64.zip
+ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.3.0-macos-arm64.zip
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for the pre-publication review scope.

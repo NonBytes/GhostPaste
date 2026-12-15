@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 — 2026-12-15
+
+- Add local screenshot OCR with Apple Vision, automatic line masks and manual black rectangles.
+- Review original and masked images with zoom, toggle individual areas and copy or save a flattened PNG.
+
 ## 0.2.5 — 2026-12-15
 
 - Classify Thai mobile numbers with 06, 08 or 09 prefixes and their +66 equivalents as PHONE, including common space and hyphen formats.

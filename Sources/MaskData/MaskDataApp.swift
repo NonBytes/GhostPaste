@@ -45,7 +45,27 @@ struct ContentView: View {
     @State private var excluded: Set<String> = []
     private var result: MaskResult { Masker.mask(source, custom: custom, automatic: automatic, excluded: excluded, regexRules: regexRules) }
 
+    @State private var imageMode = false
+    @State private var session = ImageSession()
+
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Mode", selection: $imageMode) {
+                Label("Text", systemImage: "text.alignleft").tag(false)
+                Label("Image", systemImage: "photo").tag(true)
+            }.labelsHidden().pickerStyle(.segmented).frame(width: 240).padding(.top, 10)
+            if imageMode {
+                ImageWorkspace(session: session, custom: custom, rules: regexRules,
+                               words: openWordsWindow, regex: openRegexWindow)
+            } else {
+                textWorkspace
+            }
+        }.background(Theme.background)
+        .onChange(of: custom) { session.scan(custom, regexRules) }
+        .onChange(of: regexRules) { session.scan(custom, regexRules) }
+    }
+
+    private var textWorkspace: some View {
         HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 12) {
@@ -144,6 +164,7 @@ struct ContentView: View {
                 Spacer()
                 HStack(spacing: 10) {
                 Button("Clear data", systemImage: "trash", role: .destructive) {
+                    session.clear()
                     source = ""
                     custom = ""
                     editedOutput = nil
