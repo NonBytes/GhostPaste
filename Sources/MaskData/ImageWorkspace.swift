@@ -256,7 +256,23 @@ struct ImageWorkspace: View {
     @State private var targeted = false
     @State private var selected: UUID?
     @State private var showingAreasTable = false
-    var body: some View { workspace }
+    var body: some View {
+        MenuActions.shared.imageActions = ImageActions(
+            open: openPanel,
+            paste: pasteImage,
+            fit: { session.zoom = 1 },
+            undo: { session.undo() },
+            canUndo: session.canUndo && !session.busy,
+            redo: { session.redo() },
+            canRedo: session.canRedo && !session.busy,
+            rescan: { session.scan(custom, rules, forceOCR: true) },
+            canRescan: session.image != nil && !session.busy,
+            exportPNG: { session.export(copy: false) },
+            canExport: ready,
+            copyForAI: { session.export(copy: true) },
+            canCopyForAI: ready)
+        return workspace
+    }
 
     private var workspace: some View {
         HStack(alignment: .top, spacing: 20) {
@@ -286,15 +302,8 @@ struct ImageWorkspace: View {
                         }.buttonStyle(ActionButtonStyle(selected: session.original))
                             .help(session.original ? "Return to the masked image" : "Preview the original image")
                             .disabled(session.image == nil)
-                        Button("Open", systemImage: "folder") {
-                            let panel = NSOpenPanel()
-                            panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
-                            if panel.runModal() == .OK, let url = panel.url { open(url) }
-                        }.keyboardShortcut("o")
-                        Button("Paste", systemImage: "doc.on.clipboard") {
-                            let pb = NSPasteboard.general
-                            session.load(pb.data(forType: .png) ?? pb.data(forType: .tiff), custom: custom, rules: rules)
-                        }.keyboardShortcut("v")
+                        Button("Open", systemImage: "folder", action: openPanel)
+                        Button("Paste", systemImage: "doc.on.clipboard", action: pasteImage)
                     }.frame(height: 36)
                     GeometryReader { proxy in
                         if let image = session.image { canvas(image, proxy.size) }
@@ -311,9 +320,10 @@ struct ImageWorkspace: View {
                         Label("Left drag to mask • Right drag to pan", systemImage: "rectangle.dashed")
                         Spacer()
                         Slider(value: $session.zoom, in: 1...5).frame(width: 110).accessibilityLabel("Zoom")
-                        Button("Fit") { session.zoom = 1 }
-                        Button("Undo") { session.undo() }.keyboardShortcut("z").disabled(!session.canUndo || session.busy)
-                        Button("Redo") { session.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+                        Button("Fit", systemImage: "arrow.down.right.and.arrow.up.left") { session.zoom = 1 }
+                        Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+                            .disabled(!session.canUndo || session.busy)
+                        Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
                             .disabled(!session.canRedo || session.busy)
                     }
                     Toggle("Show placeholders on masked areas", isOn: $session.placeholders).toggleStyle(.switch)
@@ -334,9 +344,11 @@ struct ImageWorkspace: View {
                         .font(.callout).foregroundStyle(.secondary)
                     Spacer()
                     Button("Clear image", systemImage: "trash", role: .destructive) { session.clear() }
-                    Button("Export PNG") { session.export(copy: false) }.disabled(!ready)
+                    Button("Export PNG") { session.export(copy: false) }
+                        .disabled(!ready)
                     Button("Copy for AI", systemImage: "doc.on.doc") { session.export(copy: true) }
-                        .buttonStyle(ActionButtonStyle(primary: true)).disabled(!ready)
+                        .buttonStyle(ActionButtonStyle(primary: true))
+                        .disabled(!ready)
                 }
             }.frame(maxWidth: .infinity)
             sidebar.frame(width: 310).frame(maxHeight: .infinity)
@@ -364,6 +376,17 @@ struct ImageWorkspace: View {
 
     private func open(_ url: URL) {
         session.load(try? Data(contentsOf: url, options: .mappedIfSafe), custom: custom, rules: rules)
+    }
+
+    private func openPanel() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
+        if panel.runModal() == .OK, let url = panel.url { open(url) }
+    }
+
+    private func pasteImage() {
+        let pb = NSPasteboard.general
+        session.load(pb.data(forType: .png) ?? pb.data(forType: .tiff), custom: custom, rules: rules)
     }
 
     private var sidebar: some View {
@@ -424,7 +447,8 @@ struct ImageWorkspace: View {
                 if session.busy || session.matching { ProgressView().controlSize(.small) }
                 Text(session.message).font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                Button("Rescan") { session.scan(custom, rules, forceOCR: true) }.disabled(session.image == nil || session.busy)
+                Button("Rescan", systemImage: "arrow.clockwise") { session.scan(custom, rules, forceOCR: true) }
+                    .disabled(session.image == nil || session.busy)
             }
             if let index = session.boxes.firstIndex(where: { $0.id == selected }) {
                 Text("Selected area (%)").font(.headline)
@@ -502,7 +526,8 @@ struct ImageWorkspace: View {
     private func canvas(_ image: CGImage, _ viewport: CGSize) -> some View {
         let scale = min(viewport.width / CGFloat(image.width), viewport.height / CGFloat(image.height)) * session.zoom
         let w = CGFloat(image.width) * scale, h = CGFloat(image.height) * scale
-        return ImagePanScrollView(contentSize: CGSize(width: max(w, viewport.width), height: max(h, viewport.height))) {
+        return ImagePanScrollView(contentSize: CGSize(width: max(w, viewport.width), height: max(h, viewport.height)),
+            onZoom: { delta in session.zoom = min(5, max(1, session.zoom + delta)) }) {
             ZStack(alignment: .topLeading) {
                 Image(decorative: preview(image), scale: 1).resizable().frame(width: w, height: h).background(.white)
                 if !session.original {

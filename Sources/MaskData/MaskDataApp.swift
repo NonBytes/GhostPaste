@@ -8,13 +8,56 @@ enum Theme {
     static let border = Color(red: 0.85, green: 0.85, blue: 0.87)
 }
 
+// Backs the Actions menu: ContentView/ImageWorkspace publish the current
+// window's actions here as their own state changes, and the App's Commands
+// read them back, so each shortcut lives in exactly one place and shows up
+// in the menu bar too. (SwiftUI's FocusedValue needs the window to hold
+// genuine SwiftUI focus, which this single-window app never establishes, so
+// a plain @Observable singleton is used instead.)
+struct TextActions {
+    let paste: () -> Void
+    let copyForAI: () -> Void
+    let canCopyForAI: Bool
+}
+
+struct ImageActions {
+    let open: () -> Void
+    let paste: () -> Void
+    let fit: () -> Void
+    let undo: () -> Void
+    let canUndo: Bool
+    let redo: () -> Void
+    let canRedo: Bool
+    let rescan: () -> Void
+    let canRescan: Bool
+    let exportPNG: () -> Void
+    let canExport: Bool
+    let copyForAI: () -> Void
+    let canCopyForAI: Bool
+}
+
+struct SharedActions {
+    let manageWords: () -> Void
+    let regexRules: () -> Void
+}
+
+@MainActor
+@Observable
+final class MenuActions {
+    static let shared = MenuActions()
+    private init() {}
+
+    var textActions: TextActions?
+    var imageActions: ImageActions?
+    var sharedActions: SharedActions?
+}
+
 @main
 struct RedactLensApp: App {
     var body: some Scene {
         WindowGroup("RedactLens") {
-            ContentView()
+            AppRootView()
                 .preferredColorScheme(.light)
-                .task { await OCRService.shared.prepare() }
         }
         .defaultSize(width: 1380, height: 840)
         .commands {
@@ -28,7 +71,88 @@ struct RedactLensApp: App {
                     NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
                 }
             }
+            CommandMenu("Actions") {
+                Button("Paste from Clipboard") { MenuActions.shared.textActions?.paste() }
+                    .keyboardShortcut("v", modifiers: [.command, .shift])
+                    .disabled(MenuActions.shared.textActions == nil)
+                Button("Open Image…") { MenuActions.shared.imageActions?.open() }
+                    .keyboardShortcut("o", modifiers: [.command])
+                    .disabled(MenuActions.shared.imageActions == nil)
+                Button("Paste Image") { MenuActions.shared.imageActions?.paste() }
+                    .keyboardShortcut("v", modifiers: [.command])
+                    .disabled(MenuActions.shared.imageActions == nil)
+                Divider()
+                Button("Fit to Window") { MenuActions.shared.imageActions?.fit() }
+                    .keyboardShortcut("0", modifiers: [.command])
+                    .disabled(MenuActions.shared.imageActions == nil)
+                Button("Undo") { MenuActions.shared.imageActions?.undo() }
+                    .keyboardShortcut("z", modifiers: [.command])
+                    .disabled(!(MenuActions.shared.imageActions?.canUndo ?? false))
+                Button("Redo") { MenuActions.shared.imageActions?.redo() }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(!(MenuActions.shared.imageActions?.canRedo ?? false))
+                Divider()
+                Button("Manage Masking Words…") { MenuActions.shared.sharedActions?.manageWords() }
+                    .keyboardShortcut("m", modifiers: [.command, .shift])
+                    .disabled(MenuActions.shared.sharedActions == nil)
+                Button("Regex Rules…") { MenuActions.shared.sharedActions?.regexRules() }
+                    .keyboardShortcut("r", modifiers: [.command])
+                    .disabled(MenuActions.shared.sharedActions == nil)
+                Divider()
+                Button("Rescan Image") { MenuActions.shared.imageActions?.rescan() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .disabled(!(MenuActions.shared.imageActions?.canRescan ?? false))
+                Button("Export PNG…") { MenuActions.shared.imageActions?.exportPNG() }
+                    .keyboardShortcut("s", modifiers: [.command])
+                    .disabled(!(MenuActions.shared.imageActions?.canExport ?? false))
+                Button("Copy for AI") {
+                    if let textActions = MenuActions.shared.textActions {
+                        textActions.copyForAI()
+                    } else {
+                        MenuActions.shared.imageActions?.copyForAI()
+                    }
+                }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(!(MenuActions.shared.textActions?.canCopyForAI ?? MenuActions.shared.imageActions?.canCopyForAI ?? false))
+            }
         }
+    }
+}
+
+// On a bundle id that has never run Accurate OCR on this device, Vision's
+// first-use ANE/CoreML compile costs ~25s (see HANDOFF.md); show a splash
+// instead of a frozen window while OCRService.prepare() pays that cost once.
+struct AppRootView: View {
+    @State private var ready = false
+
+    var body: some View {
+        ZStack {
+            ContentView()
+                .opacity(ready ? 1 : 0)
+            if !ready {
+                SplashView()
+            }
+        }
+        .task {
+            await OCRService.shared.prepare()
+            withAnimation(.easeOut(duration: 0.25)) { ready = true }
+        }
+    }
+}
+
+struct SplashView: View {
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(nsImage: Brand.icon).resizable().interpolation(.high)
+                .frame(width: 72, height: 72)
+            Text("RedactLens").font(.title2.bold())
+            ProgressView().controlSize(.small)
+            Text("Preparing on-device OCR…")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(minWidth: 1220, minHeight: 780)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
     }
 }
 
@@ -54,7 +178,8 @@ struct ContentView: View {
     @State private var session = ImageSession()
 
     var body: some View {
-        VStack(spacing: 0) {
+        MenuActions.shared.sharedActions = SharedActions(manageWords: openWordsWindow, regexRules: openRegexWindow)
+        return VStack(spacing: 0) {
             if imageMode {
                 ImageWorkspace(session: session, imageMode: $imageMode, custom: custom, rules: regexRules,
                                words: openWordsWindow, regex: openRegexWindow)
@@ -66,10 +191,26 @@ struct ContentView: View {
         .onChange(of: maskInput) { masking.update(maskInput) }
         .onChange(of: custom) { session.scan(custom, regexRules) }
         .onChange(of: regexRules) { session.scan(custom, regexRules) }
+        .onChange(of: imageMode) {
+            if imageMode { MenuActions.shared.textActions = nil }
+            else { MenuActions.shared.imageActions = nil }
+        }
     }
 
     private var textWorkspace: some View {
-        HStack(alignment: .top, spacing: 20) {
+        MenuActions.shared.textActions = TextActions(
+            paste: {
+                excluded.removeAll()
+                source = NSPasteboard.general.string(forType: .string) ?? ""
+            },
+            copyForAI: {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
+                clipboardChange = NSPasteboard.general.changeCount
+                copied = true
+            },
+            canCopyForAI: !source.isEmpty && masking.isCurrent(maskInput))
+        return HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 20) {
             WorkspaceHeader(imageMode: $imageMode)
 

@@ -2,7 +2,10 @@ import AppKit
 import SwiftUI
 
 // Keep the primary button available to SwiftUI's redaction gesture.
-private final class ImagePanNSScrollView: NSScrollView {
+// Internal (not private) so ImagePanScrollViewTests can drive rightMouseDragged directly.
+final class ImagePanNSScrollView: NSScrollView {
+    var onZoom: ((CGFloat) -> Void)?
+
     override func rightMouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
     }
@@ -10,14 +13,33 @@ private final class ImagePanNSScrollView: NSScrollView {
     override func rightMouseDragged(with event: NSEvent) {
         guard let documentView else { return }
         let clip = contentView
-        var origin = clip.bounds.origin
-        origin.x -= event.deltaX
-        origin.y += documentView.isFlipped ? -event.deltaY : event.deltaY
+        let origin = Self.pannedOrigin(from: clip.bounds.origin, deltaX: event.deltaX, deltaY: event.deltaY,
+            isFlipped: documentView.isFlipped)
         clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size)).origin)
         reflectScrolledClipView(clip)
     }
 
     override func rightMouseUp(with event: NSEvent) {}
+
+    // Scrolling over the image zooms it instead of panning; right-drag (above) is the
+    // pan gesture, so the scroll wheel/trackpad is free for this instead.
+    override func scrollWheel(with event: NSEvent) {
+        guard let onZoom else { super.scrollWheel(with: event); return }
+        let delta = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.deltaY
+        guard delta != 0 else { return }
+        onZoom(Self.zoomDelta(fromScrollDelta: delta))
+    }
+
+    // Pure so it is directly unit-testable without a WindowServer connection,
+    // which synthetic NSEvent/CGEvent construction needs and a sandboxed test run lacks.
+    static func pannedOrigin(from origin: CGPoint, deltaX: CGFloat, deltaY: CGFloat, isFlipped: Bool) -> CGPoint {
+        CGPoint(x: origin.x - deltaX, y: origin.y + (isFlipped ? -deltaY : deltaY))
+    }
+
+    // Scrolling up (away from the user) zooms in, matching Maps/Figma-style wheel zoom.
+    static func zoomDelta(fromScrollDelta delta: CGFloat) -> CGFloat {
+        -delta * 0.01
+    }
 }
 
 private final class ImagePanHostingView<Content: View>: NSHostingView<Content> {
@@ -35,9 +57,11 @@ private final class ImagePanHostingView<Content: View>: NSHostingView<Content> {
 struct ImagePanScrollView<Content: View>: NSViewRepresentable {
     let content: Content
     let contentSize: CGSize
+    var onZoom: ((CGFloat) -> Void)? = nil
 
-    init(contentSize: CGSize, @ViewBuilder content: () -> Content) {
+    init(contentSize: CGSize, onZoom: ((CGFloat) -> Void)? = nil, @ViewBuilder content: () -> Content) {
         self.contentSize = contentSize
+        self.onZoom = onZoom
         self.content = content()
     }
 
@@ -47,11 +71,13 @@ struct ImagePanScrollView<Content: View>: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
+        scroll.onZoom = onZoom
         scroll.documentView = ImagePanHostingView(rootView: content)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        (scroll as? ImagePanNSScrollView)?.onZoom = onZoom
         guard let host = scroll.documentView as? ImagePanHostingView<Content> else { return }
         host.rootView = content
         if host.frame.size != contentSize { host.setFrameSize(contentSize) }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2026-12-16
+
+- Add icons to the Fit, Undo, Redo and Rescan buttons in Image mode.
+- Add keyboard shortcuts for the main actions in both Text and Image mode: paste, manage masking words, regex rules, copy for AI, fit to window, undo/redo, export PNG and rescan.
+- Add an Actions menu to the menu bar for all of the above, so they can be clicked from the menu bar instead of recalled as shortcuts; items enable and disable to match whichever mode (Text or Image) is active.
+
 ## 0.3.3 — 2026-12-16 (Pre-release)
 
 - Show colored image placeholders by default.
