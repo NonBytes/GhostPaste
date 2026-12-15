@@ -526,10 +526,11 @@ struct ImageWorkspace: View {
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                let labels = RedactionBox.placeholderLabels(for: session.boxes)
                 ScrollView {
                     LazyVStack(spacing: 20) {
                         ForEach(Array(session.boxes.enumerated()), id: \.element.id) { index, box in
-                            areaCard(box, index)
+                            areaCard(box, index, placeholderLabel: labels[index])
                         }
                     }.padding(20)
                 }
@@ -560,7 +561,7 @@ struct ImageWorkspace: View {
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.7)))
     }
 
-    private func areaCard(_ box: RedactionBox, _ index: Int) -> some View {
+    private func areaCard(_ box: RedactionBox, _ index: Int, placeholderLabel: String) -> some View {
         let color = MaskColors.color(at: index)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -592,7 +593,7 @@ struct ImageWorkspace: View {
             }
             HStack(spacing: 8) {
                 Image(systemName: box.enabled ? "arrow.turn.down.right" : "eye")
-                Text(box.enabled ? (session.placeholders ? "[\(box.label.replacingOccurrences(of: " · ", with: "_"))_\(index+1)]" : "Solid black") : "Keep original")
+                Text(box.enabled ? (session.placeholders ? placeholderLabel : "Solid black") : "Keep original")
                     .font(.system(.callout, design: .monospaced).weight(.semibold))
             }.foregroundStyle(box.enabled ? color : .secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)

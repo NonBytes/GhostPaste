@@ -14,6 +14,7 @@ struct RedactionAreasTableView: View {
 
     var body: some View {
         let rowIndices = indices
+        let labels = RedactionBox.placeholderLabels(for: session.boxes)
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -37,7 +38,7 @@ struct RedactionAreasTableView: View {
                 }.width(min: 200, ideal: 300)
                 TableColumn("Output") { area in
                     Text(session.placeholders
-                         ? "[\(area.label.replacingOccurrences(of: " · ", with: "_"))_\((rowIndices[area.id] ?? 0)+1)]"
+                         ? (rowIndices[area.id].map { labels[$0] } ?? "")
                          : "Solid black").font(.system(.callout, design: .monospaced))
                 }.width(min: 120, ideal: 150)
                 TableColumn("Mask") { area in

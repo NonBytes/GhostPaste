@@ -12,14 +12,36 @@ struct RedactionBox: Identifiable, Equatable {
     var enabled = true
     var originalText: String = ""
 
+    fileprivate static func paddedNormalizedRect(_ rect: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
+        CGRect(x: rect.minX, y: 1 - rect.maxY, width: rect.width, height: rect.height)
+            .insetBy(dx: -dx, dy: -dy)
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
     static func detected(_ line: String, bounds: CGRect, custom: String, rules: [RegexRule]) -> Self? {
         let result = Masker.mask(line, custom: custom, regexRules: rules)
         guard !result.replacements.isEmpty else { return nil }
         // Cover the full observation. OCR character offsets can be inaccurate.
-        let pad = bounds.height * 0.16
-        let rect = CGRect(x: bounds.minX, y: 1 - bounds.maxY, width: bounds.width, height: bounds.height)
-            .insetBy(dx: -pad, dy: -pad).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let rect = paddedNormalizedRect(bounds, dx: bounds.height * 0.06, dy: bounds.height * 0.08)
         return Self(label: result.counts.keys.sorted().joined(separator: " · "), rect: rect, originalText: line)
+    }
+
+    static func placeholderLabels(for boxes: [RedactionBox]) -> [String] {
+        var counts: [String: Int] = [:]
+        var seen: [String: String] = [:]
+        return boxes.map { box in
+            let kind = box.label.replacingOccurrences(of: " · ", with: "_")
+            if !box.originalText.isEmpty {
+                let key = "\(kind):\(box.originalText)"
+                if let existing = seen[key] { return existing }
+                counts[kind, default: 0] += 1
+                let label = "[\(kind)_\(counts[kind]!)]"
+                seen[key] = label
+                return label
+            }
+            counts[kind, default: 0] += 1
+            return "[\(kind)_\(counts[kind]!)]"
+        }
     }
 }
 
@@ -72,9 +94,7 @@ struct OCRLine: Sendable {
                 guard coverage.contains(integersIn: characterRange.location..<NSMaxRange(characterRange)) else { return fallback() }
             }
             guard !rect.isNull else { return fallback() }
-            let pad = max(bounds.height, rect.height) * 0.16
-            let normalized = CGRect(x: rect.minX, y: 1-rect.maxY, width: rect.width, height: rect.height)
-                .insetBy(dx: -pad, dy: -pad).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            let normalized = RedactionBox.paddedNormalizedRect(rect, dx: rect.height * 0.06, dy: rect.height * 0.08)
             boxes.append(RedactionBox(label: replacement.kind, rect: normalized, originalText: value))
             cursor += value.utf16.count
             reconstructed += value
@@ -149,8 +169,22 @@ enum ImageRedaction {
         return request
     }
 
+    // Upscale small screenshots 2x so thin/small Thai glyphs meet Vision's recognition floor.
+    static func prepareForOCR(_ image: CGImage) -> CGImage {
+        let maxSide = max(image.width, image.height)
+        guard maxSide > 0, maxSide <= 1600 else { return image }
+        let width = image.width * 2, height = image.height * 2
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+            return image
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage() ?? image
+    }
+
     static func perform(_ image: CGImage, request: VNRecognizeTextRequest) throws -> [OCRLine] {
-        try VNImageRequestHandler(cgImage: image).perform([request])
+        try VNImageRequestHandler(cgImage: prepareForOCR(image)).perform([request])
         return (request.results ?? []).compactMap { observation -> OCRLine? in
             guard let candidate = observation.topCandidates(1).first else { return nil }
             let line = candidate.string
@@ -181,12 +215,13 @@ enum ImageRedaction {
                             width: r.width * frame.width, height: r.height * frame.height).integral)
         }
         if placeholders {
+            let labels = RedactionBox.placeholderLabels(for: boxes)
             ctx.setShouldAntialias(true)
             for (index, box) in boxes.enumerated() where box.enabled {
                 let r = box.rect
                 let region = CGRect(x: r.minX * frame.width, y: (1-r.maxY) * frame.height,
                                     width: r.width * frame.width, height: r.height * frame.height).integral
-                let label = "[\(box.label.replacingOccurrences(of: " · ", with: "_"))_\(index+1)]"
+                let label = labels[index]
                 // Measure glyphs and scale the font uniformly, preserving its proportions.
                 let padding = min(8, max(1, region.height * 0.14))
                 let available = region.insetBy(dx: padding, dy: padding)

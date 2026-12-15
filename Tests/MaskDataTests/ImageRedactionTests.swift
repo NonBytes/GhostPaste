@@ -254,3 +254,31 @@ import UniformTypeIdentifiers
     let incomplete = OCRLine(text: text, bounds: bounds, words: Array(words.dropLast()))
     #expect(incomplete.detected(custom: "", rules: []).first?.originalText == text)
 }
+
+@Test func placeholderLabelsShareDuplicateValuesAndSeparateManualAreas() {
+    let boxes = [
+        RedactionBox(label: "EMAIL", rect: .zero, originalText: "same@example.com"),
+        RedactionBox(label: "PHONE", rect: .zero, originalText: "0812345678"),
+        RedactionBox(label: "EMAIL", rect: .zero, originalText: "same@example.com"),
+        RedactionBox(label: "EMAIL", rect: .zero, originalText: "other@example.com"),
+        RedactionBox(label: "Manual", rect: .zero),
+        RedactionBox(label: "Manual", rect: .zero)
+    ]
+    #expect(RedactionBox.placeholderLabels(for: boxes) == [
+        "[EMAIL_1]", "[PHONE_1]", "[EMAIL_1]", "[EMAIL_2]", "[Manual_1]", "[Manual_2]"
+    ])
+}
+
+@Test func prepareForOCRUpscalesSmallImagesOnly() throws {
+    let smallCtx = try #require(CGContext(data: nil, width: 1200, height: 450, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let small = try #require(smallCtx.makeImage())
+    let upscaled = ImageRedaction.prepareForOCR(small)
+    #expect(upscaled.width == 2400 && upscaled.height == 900)
+
+    let largeCtx = try #require(CGContext(data: nil, width: 2400, height: 1600, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let large = try #require(largeCtx.makeImage())
+    let untouched = ImageRedaction.prepareForOCR(large)
+    #expect(untouched.width == 2400 && untouched.height == 1600)
+}

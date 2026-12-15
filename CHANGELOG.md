@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4 — 2026-12-16
+
+- Upscale low-resolution screenshots (`<= 1600 px` max side) 2x before Vision OCR to improve recognition on small or thin Thai text.
+- Share placeholder numbering across duplicate detected values in Image mode (matching Text mode) across preview/export rendering, sidebar cards, and the areas table.
+- Tighten auto-detected mask padding (`6%` horizontal, `8%` vertical of matched text height) so small-text redaction boxes fit cleanly without covering neighboring text.
+
 ## 0.4.3 — 2026-12-16
 
 - Precompile built-in masking and OCR token regular expressions, replace custom literal regex compilation with direct string replacement, and remove intermediate array allocations when counting matches.
