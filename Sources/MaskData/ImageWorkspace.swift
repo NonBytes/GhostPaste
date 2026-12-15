@@ -522,7 +522,7 @@ struct ImageWorkspace: View {
                             }
                         }.pickerStyle(.segmented).labelsHidden()
                     }
-                    Toggle("Detect names & orgs (on-device)", isOn: $detectNames).toggleStyle(.switch)
+                    Toggle("Detect names & orgs (on-device)", isOn: $detectNames).toggleStyle(ThemeToggleStyle())
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Custom masking").font(.headline)

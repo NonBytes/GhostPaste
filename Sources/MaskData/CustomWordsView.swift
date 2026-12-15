@@ -24,7 +24,7 @@ struct CustomWordsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Toggle("Save locally", isOn: $saveRulesLocally).toggleStyle(.switch)
+                Toggle("Save locally", isOn: $saveRulesLocally).toggleStyle(ThemeToggleStyle())
                     .help("Save custom words and regex rules on this Mac across app launches")
             }
             HStack(spacing: 10) {

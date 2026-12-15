@@ -45,7 +45,7 @@ struct RedactionAreasTableView: View {
                     Toggle("Mask \(area.label)", isOn: Binding(
                         get: { session.boxes.first(where: { $0.id == area.id })?.enabled ?? false },
                         set: { session.setMask(ids: [area.id], enabled: $0) }
-                    )).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    )).labelsHidden().toggleStyle(ThemeToggleStyle(compact: true))
                 }.width(min: 50, max: 60)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .contextMenu(forSelectionType: RedactionBox.ID.self) { items in
@@ -69,7 +69,7 @@ struct RedactionAreasTableView: View {
                 Button("Done") { dismiss() }.buttonStyle(ActionButtonStyle(primary: true))
                     .keyboardShortcut(.defaultAction)
             }
-        }.padding(20).frame(minWidth: 740, minHeight: 420)
+        }.padding(20).frame(width: 740, height: 460)
             .background(Theme.background).tint(Theme.blue)
     }
 }

@@ -257,26 +257,24 @@ struct ContentView: View {
                         .help("Expand and edit text")
                         .accessibilityLabel("Expand and edit text")
                     }.frame(height: 36)
-                    ScrollView {
-                        Text(previewText)
-                            .font(.system(.body, design: .monospaced))
-                            .foregroundStyle(result.text.isEmpty ? .secondary : .primary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .padding(12)
+                    MaskablePreviewText(result: result, editedOutput: editedOutput) { selected in
+                        custom = CustomWords.merging(selected, into: custom)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.blue.opacity(0.45)))
                 }
             }
             .frame(minHeight: 260)
 
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Automatically detect personal data and log secrets", isOn: $automatic)
-                    .toggleStyle(.switch)
-                Toggle("Detect names & orgs (on-device)", isOn: $detectNames)
-                    .toggleStyle(.switch)
+                HStack(spacing: 10) {
+                    Toggle("Auto-detect personal data & secrets", isOn: $automatic)
+                        .toggleStyle(ThemeToggleStyle())
+                    Toggle("Detect names & orgs (on-device)", isOn: $detectNames)
+                        .toggleStyle(ThemeToggleStyle())
+                }
                 Text("Email • Thai phone • ID • Long numbers • IP • URL / Domain • Token / Password / API key")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
@@ -430,44 +428,6 @@ struct ContentView: View {
         wordsWindow = window
     }
 
-    private var previewText: AttributedString {
-        if let editedOutput {
-            var attributed = AttributedString(editedOutput)
-            for (index, entry) in result.replacements.enumerated() where entry.isMasked {
-                var cursor = attributed.startIndex
-                while cursor < attributed.endIndex,
-                      let range = attributed[cursor...].range(of: entry.replacement) {
-                    let color = MaskColors.color(at: index)
-                    attributed[range].foregroundColor = color
-                    attributed[range].backgroundColor = color.opacity(0.1)
-                    attributed[range].font = .system(.body, design: .monospaced).bold()
-                    cursor = range.upperBound
-                }
-            }
-            return attributed
-        }
-        let current = result
-        if current.text.isEmpty {
-            var empty = AttributedString("Masked text will appear here")
-            empty.foregroundColor = .secondary
-            return empty
-        }
-        var output = AttributedString()
-        let colors = Dictionary(uniqueKeysWithValues: current.replacements.enumerated().map {
-            ($0.element.id, MaskColors.color(at: $0.offset))
-        })
-        for segment in current.segments {
-            var part = AttributedString(segment.text)
-            if let id = segment.replacementID, let color = colors[id] {
-                part.foregroundColor = color
-                part.backgroundColor = color.opacity(0.10)
-                part.font = .system(.body, design: .monospaced).bold()
-            }
-            output.append(part)
-        }
-        return output
-    }
-
     private func summary(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.8))
@@ -478,13 +438,52 @@ struct ContentView: View {
     }
 
     private func editor(_ binding: Binding<String>) -> some View {
-        TextEditor(text: binding)
-            .font(.system(.body, design: .monospaced))
-            .scrollContentBackground(.hidden)
-            .padding(8)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
-            .disableAutocorrection(true)
+        HighlightedTextEditor(text: binding, replacements: [], fontSize: 13) { selected in
+            custom = CustomWords.merging(selected, into: custom)
+        }
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+    }
+}
+
+struct ThemeToggleStyle: ToggleStyle {
+    var compact = false
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: compact
+                      ? (configuration.isOn ? "eye.slash.fill" : "eye")
+                      : (configuration.isOn ? "checkmark.circle.fill" : "circle"))
+                    .font(.system(size: compact ? 12 : 13, weight: .semibold))
+                if !compact {
+                    configuration.label
+                        .font(.system(size: 12.5, weight: configuration.isOn ? .semibold : .medium))
+                }
+            }
+            .foregroundStyle(configuration.isOn ? Theme.blue : Color.secondary)
+            .frame(width: compact ? 34 : nil, height: compact ? 22 : nil)
+            .padding(.horizontal, compact ? 0 : 12)
+            .padding(.vertical, compact ? 0 : 6)
+            .background(
+                (configuration.isOn
+                 ? Theme.blue.opacity(hovering ? 0.16 : 0.11)
+                 : Color.black.opacity(hovering ? 0.06 : 0.03)),
+                in: Capsule()
+            )
+            .overlay {
+                if !configuration.isOn {
+                    Capsule().stroke(Theme.border.opacity(0.85), lineWidth: 1)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -534,10 +533,12 @@ struct ComparisonView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 5) {
                 Label("Detected values", systemImage: "rectangle.stack")
                     .font(.headline)
-                Spacer()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
                 if !replacements.isEmpty {
                     Button {
                         if allMasked { excluded.formUnion(replacements.map(\.id)) }
@@ -546,18 +547,22 @@ struct ComparisonView: View {
                         Label(allMasked ? "Unmask all" : "Mask all",
                               systemImage: allMasked ? "eye" : "eye.slash")
                             .labelStyle(.titleAndIcon)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.blue)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Theme.blue.opacity(0.1), in: Capsule())
                     .accessibilityLabel(allMasked ? "Unmask all values" : "Mask all values")
                 }
                 Button { showingTable = true } label: {
                     Text("\(replacements.count)")
                         .font(.caption.bold()).foregroundStyle(Theme.blue)
-                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(Theme.blue.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)

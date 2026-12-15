@@ -25,7 +25,7 @@ struct RegexRulesView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Toggle("Save locally", isOn: $saveRulesLocally).toggleStyle(.switch)
+                Toggle("Save locally", isOn: $saveRulesLocally).toggleStyle(ThemeToggleStyle())
                     .help("Save custom words and regex rules on this Mac across app launches")
                 Button("Add rule", systemImage: "curlybraces") {
                     draft = RegexRule(name: "", pattern: "")
@@ -43,7 +43,7 @@ struct RegexRulesView: View {
                         set: { enabled in
                             if let index = rules.firstIndex(where: { $0.id == rule.id }) { rules[index].isEnabled = enabled }
                         }))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    .labelsHidden().toggleStyle(ThemeToggleStyle(compact: true))
                 }.width(50)
                 TableColumn("Rule name", value: \.name).width(min: 100, ideal: 130)
                 TableColumn("Regex") { rule in
@@ -113,7 +113,7 @@ struct RegexRulesView: View {
                 }.frame(height: 90)
             }
             HStack {
-                Toggle("Enable rule", isOn: $draft.isEnabled).toggleStyle(.switch).controlSize(.small)
+                Toggle("Enable rule", isOn: $draft.isEnabled).toggleStyle(ThemeToggleStyle())
                 Spacer()
                 Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
                 Button("Save") {

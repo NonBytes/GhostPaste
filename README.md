@@ -22,8 +22,8 @@ Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://gith
 
 ### Text mode
 1. Paste or type text in the original field.
-2. Review detected cards (repeated values share a placeholder per category) and toggle off any value you want to keep.
-3. Copy plain masked text for your AI agent, then **Clear** when finished.
+2. Review detected cards (repeated values share a placeholder per category) and toggle off any value you want to keep, or select any text and right-click **Add to custom mask**.
+3. Copy masked text (`⌘C` or **Copy for AI**) for your AI agent, then **Clear** when finished.
 
 ### Image mode
 1. Paste (`⌘V`), drop, or open (`⌘O`) one or more images (up to 40 MP / 16,384 px per side).

@@ -71,7 +71,7 @@ struct DetectedValuesTableView: View {
                         }
                     ))
                     .labelsHidden()
-                    .toggleStyle(.switch).controlSize(.small)
+                    .toggleStyle(ThemeToggleStyle(compact: true))
                     .accessibilityLabel("Mask \(entry.kind): \(entry.original)")
                 }.width(min: 50, max: 50)
             }
@@ -122,7 +122,7 @@ struct DetectedValuesTableView: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 640, minHeight: 420)
+        .frame(width: 680, height: 460)
         .background(Theme.background).tint(Theme.blue)
     }
 }

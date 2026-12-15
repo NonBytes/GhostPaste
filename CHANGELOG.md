@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 — 2026-12-16
+
+- Add right-click **Add to custom mask** on selected text in both **Original text** and **Text for AI** (keeping color highlights intact).
+- Replace system switches with themed capsule pill toggles (`ThemeToggleStyle`), including compact eye pills in table `Mask` / `Enabled` columns.
+- Fix table sheet sizing and prevent `Detected values` / `Unmask all` header wrapping.
+
 ## 0.5.0 — 2026-12-16
 
 - Add opt-in local persistence (`Save locally`) for custom words and regex rules in Application Support.
