@@ -155,13 +155,15 @@ struct ContentView: View {
     @State private var editedOutput: String?
     @State private var regexRules: [RegexRule] = []
     @State private var automatic = true
+    @State private var detectNames = false
+    @AppStorage("saveRulesLocally") private var saveRulesLocally = false
     @State private var copied = false
     @State private var clipboardChange: Int?
     @State private var excluded: Set<String> = []
     @State private var masking = TextMaskSession()
     private var result: MaskResult { masking.result }
     private var maskInput: TextMaskInput {
-        .init(source: source, custom: custom, automatic: automatic, excluded: excluded, rules: regexRules)
+        .init(source: source, custom: custom, automatic: automatic, excluded: excluded, rules: regexRules, detectNames: detectNames)
     }
 
     @State private var imageMode = false
@@ -171,16 +173,37 @@ struct ContentView: View {
         MenuActions.shared.sharedActions = SharedActions(manageWords: openWordsWindow, regexRules: openRegexWindow)
         return VStack(spacing: 0) {
             if imageMode {
-                ImageWorkspace(session: session, imageMode: $imageMode, custom: custom, rules: regexRules,
+                ImageWorkspace(session: session, imageMode: $imageMode, detectNames: $detectNames,
+                               custom: custom, rules: regexRules,
                                words: openWordsWindow, regex: openRegexWindow)
             } else {
                 textWorkspace
             }
         }.background(Theme.background)
-        .onAppear { masking.update(maskInput) }
+        .onAppear {
+            if saveRulesLocally {
+                let loaded = RulesStore.load()
+                if custom.isEmpty && !loaded.custom.isEmpty { custom = loaded.custom }
+                if regexRules.isEmpty && !loaded.rules.isEmpty { regexRules = loaded.rules }
+            }
+            masking.update(maskInput)
+        }
         .onChange(of: maskInput) { masking.update(maskInput) }
-        .onChange(of: custom) { session.scan(custom, regexRules) }
-        .onChange(of: regexRules) { session.scan(custom, regexRules) }
+        .onChange(of: custom) {
+            session.scan(custom, regexRules, detectNames: detectNames)
+            if saveRulesLocally { RulesStore.save(custom: custom, rules: regexRules) }
+        }
+        .onChange(of: regexRules) {
+            session.scan(custom, regexRules, detectNames: detectNames)
+            if saveRulesLocally { RulesStore.save(custom: custom, rules: regexRules) }
+        }
+        .onChange(of: detectNames) {
+            session.scan(custom, regexRules, detectNames: detectNames)
+        }
+        .onChange(of: saveRulesLocally) {
+            if saveRulesLocally { RulesStore.save(custom: custom, rules: regexRules) }
+            else { RulesStore.clear() }
+        }
         .onChange(of: imageMode) {
             if imageMode { MenuActions.shared.textActions = nil }
             else { MenuActions.shared.imageActions = nil }
@@ -189,16 +212,8 @@ struct ContentView: View {
 
     private var textWorkspace: some View {
         MenuActions.shared.textActions = TextActions(
-            paste: {
-                excluded.removeAll()
-                source = NSPasteboard.general.string(forType: .string) ?? ""
-            },
-            copyForAI: {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
-                clipboardChange = NSPasteboard.general.changeCount
-                copied = true
-            },
+            paste: pasteFromClipboard,
+            copyForAI: copyTextForAI,
             canCopyForAI: !source.isEmpty && masking.isCurrent(maskInput))
         return HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 20) {
@@ -221,10 +236,7 @@ struct ContentView: View {
                     HStack {
                         Text("Original text").font(.headline)
                         Spacer()
-                        Button("Paste from clipboard", systemImage: "doc.on.clipboard") {
-                            excluded.removeAll()
-                            source = NSPasteboard.general.string(forType: .string) ?? ""
-                        }
+                        Button("Paste from clipboard", systemImage: "doc.on.clipboard", action: pasteFromClipboard)
                         .buttonStyle(ActionButtonStyle())
                     }
                     editor($source)
@@ -262,6 +274,8 @@ struct ContentView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("Automatically detect personal data and log secrets", isOn: $automatic)
+                    .toggleStyle(.switch)
+                Toggle("Detect names & orgs (on-device)", isOn: $detectNames)
                     .toggleStyle(.switch)
                 Text("Email • Thai phone • ID • Long numbers • IP • URL / Domain • Token / Password / API key")
                     .font(.caption).foregroundStyle(.secondary)
@@ -302,13 +316,9 @@ struct ContentView: View {
                     clipboardChange = nil
                 }
                 .buttonStyle(ActionButtonStyle())
-                Button(copied ? "Copied" : "Copy for AI", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
-                    clipboardChange = NSPasteboard.general.changeCount
-                    copied = true
-                }
+                Button(copied ? "Copied" : "Copy for AI", systemImage: copied ? "checkmark" : "doc.on.doc", action: copyTextForAI)
                 .buttonStyle(ActionButtonStyle(primary: true))
+                .keyboardShortcut("c")
                 .disabled(source.isEmpty || !masking.isCurrent(maskInput))
                 }
             }
@@ -326,7 +336,25 @@ struct ContentView: View {
         .onChange(of: custom) { copied = false; editedOutput = nil }
         .onChange(of: regexRules) { copied = false; editedOutput = nil }
         .onChange(of: automatic) { copied = false; editedOutput = nil }
+        .onChange(of: detectNames) { copied = false; editedOutput = nil }
         .onChange(of: excluded) { copied = false; editedOutput = nil }
+    }
+
+    private func pasteFromClipboard() {
+        excluded.removeAll()
+        source = NSPasteboard.general.string(forType: .string) ?? ""
+    }
+
+    private func copyTextForAI() {
+        guard !source.isEmpty, masking.isCurrent(maskInput) else { return }
+        guard confirmReviewAlert(
+            "Have you reviewed the masked text?",
+            "Check that all customer information and secrets are covered before copying the text."
+        ) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
+        clipboardChange = NSPasteboard.general.changeCount
+        copied = true
     }
 
     private func openTextWindow() {
@@ -378,7 +406,7 @@ struct ContentView: View {
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 740, height: 460)
         window.contentViewController = NSHostingController(rootView:
-            RegexRulesView(rules: $regexRules).preferredColorScheme(.light))
+            RegexRulesView(rules: $regexRules, saveRulesLocally: $saveRulesLocally).preferredColorScheme(.light))
         window.center()
         window.makeKeyAndOrderFront(nil)
         regexWindow = window
@@ -396,7 +424,7 @@ struct ContentView: View {
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 620, height: 420)
         window.contentViewController = NSHostingController(rootView:
-            CustomWordsView(custom: $custom).preferredColorScheme(.light))
+            CustomWordsView(custom: $custom, saveRulesLocally: $saveRulesLocally).preferredColorScheme(.light))
         window.center()
         window.makeKeyAndOrderFront(nil)
         wordsWindow = window

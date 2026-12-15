@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 struct MaskReplacement: Identifiable, Sendable {
     let original: String
@@ -62,7 +63,8 @@ enum Masker {
     }
 
     static func mask(_ input: String, custom: String, automatic: Bool = true,
-                     excluded: Set<String> = [], regexRules: [RegexRule] = []) -> MaskResult {
+                     excluded: Set<String> = [], regexRules: [RegexRule] = [],
+                     detectNames: Bool = false) -> MaskResult {
         var text = input
         var counts: [String: Int] = [:]
         var replacements: [String: String] = [:]
@@ -111,6 +113,31 @@ enum Masker {
                     let value = String(text[range])
                     text.replaceSubrange(range, with: placeholder(value, kind: kind))
                 }
+            }
+        }
+        if detectNames && !text.isEmpty {
+            let tagger = NLTagger(tagSchemes: [.nameType])
+            tagger.string = text
+            let options: NLTagger.Options = [.omitWhitespace, .omitPunctuation, .joinNames]
+            var matches: [(Range<String.Index>, String)] = []
+            tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType, options: options) { tag, range in
+                let kind: String?
+                switch tag {
+                case .personalName: kind = "NAME"
+                case .organizationName: kind = "ORG"
+                default: kind = nil
+                }
+                if let kind {
+                    let value = String(text[range])
+                    if value.count >= 2 && !value.contains(prefix) {
+                        matches.append((range, kind))
+                    }
+                }
+                return true
+            }
+            for (range, kind) in matches.reversed() {
+                let value = String(text[range])
+                text.replaceSubrange(range, with: placeholder(value, kind: kind))
             }
         }
         // Only report replacements still present in the final output. A broader rule

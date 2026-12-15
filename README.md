@@ -7,9 +7,9 @@ Offline macOS SwiftUI app to mask customer data and secrets in text and screensh
 ## Features
 
 - **Text & Image modes** — side-by-side original and masked preview, color-matched cards, and per-value/per-area Mask toggles.
-- **Built-in detection** — emails, Thai phone numbers, ID/long numbers, IPv4/IPv6, URLs, bare domains, credentials, JWTs, API keys, and private-key blocks.
-- **Custom words & regex** — case-sensitive exact-match lists (`.txt`/`.text` import/export) and ICU regex rules with sample testing.
-- **On-device OCR** — Apple Vision Accurate OCR with automatic English/Thai detection, 2x upscaling for small screenshots (`<= 1600 px`), shared placeholder numbering across duplicate values, manual draw/adjust, right-drag pan, scroll-wheel zoom, and metadata-free PNG copy/export.
+- **Built-in detection** — emails, Thai phone numbers, ID/long numbers, IPv4/IPv6, URLs, bare domains, credentials, JWTs, API keys, private-key blocks, and optional on-device name/organization detection (`NLTagger`).
+- **Custom words & regex** — case-sensitive exact-match lists (`.txt`/`.text` import/export) and ICU regex rules with sample testing, plus optional local persistence (`Save locally`).
+- **On-device OCR & mask styles** — Apple Vision Accurate OCR with automatic English/Thai detection, 2x upscaling for small screenshots (`<= 1600 px`), `Placeholder` / `Solid black` / `Blur` / `Pixelate` styles, shared placeholder numbering, multi-image queue (`Export All…`), canvas shortcuts (`Delete`/`Esc`), and metadata-free PNG copy/export.
 - **Offline-first** — all data stays in process memory with zero network requests or analytics.
 
 ## Download
@@ -26,9 +26,9 @@ Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://gith
 3. Copy plain masked text for your AI agent, then **Clear** when finished.
 
 ### Image mode
-1. Paste (`⌘V`), drop, or open (`⌘O`) a still image (up to 40 MP / 16,384 px per side).
-2. Review auto-detected boxes; left-drag to add manual masks, right-drag to pan, scroll to zoom, or click the area-count badge for the bulk table.
-3. Use **Show original** to compare, then **Copy for AI** or **Export PNG** (renders a fresh opaque bitmap without source metadata).
+1. Paste (`⌘V`), drop, or open (`⌘O`) one or more images (up to 40 MP / 16,384 px per side).
+2. Review auto-detected boxes; left-drag to add manual masks, right-drag to pan, scroll to zoom, press `Delete` on a selected manual area to remove it, or click the area-count badge for the bulk table (right-click any row to copy original text).
+3. Choose `Placeholder`, `Solid black`, `Blur`, or `Pixelate`, then **Copy for AI** (`⌘C`), **Export PNG**, or **Export All…**.
 
 > **Note:** Thai names/places and text split across lines are not auto-detected—add them via **Custom words** or **Regex Rules**, and always review before sharing.
 

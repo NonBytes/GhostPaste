@@ -34,12 +34,12 @@ struct RedactionAreasTableView: View {
                 TableColumn("Original text") { area in
                     Text(area.originalText.isEmpty ? "Manual area" : area.originalText)
                         .font(.system(.callout, design: .monospaced))
-                        .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                        .lineLimit(1).truncationMode(.middle)
                 }.width(min: 200, ideal: 300)
                 TableColumn("Output") { area in
-                    Text(session.placeholders
+                    Text(session.maskStyle == .placeholder
                          ? (rowIndices[area.id].map { labels[$0] } ?? "")
-                         : "Solid black").font(.system(.callout, design: .monospaced))
+                         : session.maskStyle.rawValue).font(.system(.callout, design: .monospaced))
                 }.width(min: 120, ideal: 150)
                 TableColumn("Mask") { area in
                     Toggle("Mask \(area.label)", isOn: Binding(
@@ -48,6 +48,15 @@ struct RedactionAreasTableView: View {
                     )).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }.width(min: 50, max: 60)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contextMenu(forSelectionType: RedactionBox.ID.self) { items in
+                let targets = items.isEmpty ? selection : items
+                let texts = session.boxes
+                    .filter { targets.contains($0.id) && !$0.originalText.isEmpty }
+                    .map(\.originalText)
+                if !texts.isEmpty {
+                    Button("Copy original text", systemImage: "doc.on.doc") { copyLinesToPasteboard(texts) }
+                }
+            }
             HStack {
                 Text("Unmasked areas remain visible in copied and exported images.")
                     .font(.caption).foregroundStyle(.secondary)

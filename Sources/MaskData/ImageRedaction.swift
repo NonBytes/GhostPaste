@@ -3,6 +3,16 @@ import ImageIO
 import UniformTypeIdentifiers
 import Vision
 import CoreText
+import CoreImage
+
+enum MaskStyle: String, CaseIterable, Identifiable, Sendable {
+    case placeholder = "Placeholder"
+    case solid = "Solid black"
+    case blur = "Blur"
+    case pixelate = "Pixelate"
+
+    var id: String { rawValue }
+}
 
 struct RedactionBox: Identifiable, Equatable {
     let id = UUID()
@@ -18,8 +28,8 @@ struct RedactionBox: Identifiable, Equatable {
             .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
-    static func detected(_ line: String, bounds: CGRect, custom: String, rules: [RegexRule]) -> Self? {
-        let result = Masker.mask(line, custom: custom, regexRules: rules)
+    static func detected(_ line: String, bounds: CGRect, custom: String, rules: [RegexRule], detectNames: Bool = false) -> Self? {
+        let result = Masker.mask(line, custom: custom, regexRules: rules, detectNames: detectNames)
         guard !result.replacements.isEmpty else { return nil }
         // Cover the full observation. OCR character offsets can be inaccurate.
         let rect = paddedNormalizedRect(bounds, dx: bounds.height * 0.06, dy: bounds.height * 0.08)
@@ -31,16 +41,13 @@ struct RedactionBox: Identifiable, Equatable {
         var seen: [String: String] = [:]
         return boxes.map { box in
             let kind = box.label.replacingOccurrences(of: " · ", with: "_")
-            if !box.originalText.isEmpty {
-                let key = "\(kind):\(box.originalText)"
-                if let existing = seen[key] { return existing }
-                counts[kind, default: 0] += 1
-                let label = "[\(kind)_\(counts[kind]!)]"
-                seen[key] = label
-                return label
+            if !box.originalText.isEmpty, let existing = seen["\(kind):\(box.originalText)"] {
+                return existing
             }
             counts[kind, default: 0] += 1
-            return "[\(kind)_\(counts[kind]!)]"
+            let label = "[\(kind)_\(counts[kind]!)]"
+            if !box.originalText.isEmpty { seen["\(kind):\(box.originalText)"] = label }
+            return label
         }
     }
 }
@@ -55,11 +62,11 @@ struct OCRLine: Sendable {
     let bounds: CGRect
     var words: [OCRWord] = []
 
-    func detected(custom: String, rules: [RegexRule]) -> [RedactionBox] {
-        let result = Masker.mask(text, custom: custom, regexRules: rules)
+    func detected(custom: String, rules: [RegexRule], detectNames: Bool = false) -> [RedactionBox] {
+        let result = Masker.mask(text, custom: custom, regexRules: rules, detectNames: detectNames)
         guard !result.replacements.isEmpty else { return [] }
         func fallback() -> [RedactionBox] {
-            RedactionBox.detected(text, bounds: bounds, custom: custom, rules: rules).map { [$0] } ?? []
+            RedactionBox.detected(text, bounds: bounds, custom: custom, rules: rules, detectNames: detectNames).map { [$0] } ?? []
         }
         guard !words.isEmpty else { return fallback() }
         let replacements = Dictionary(uniqueKeysWithValues: result.replacements.map { ($0.id, $0) })
@@ -123,8 +130,8 @@ actor ImageIOService {
         return data.flatMap(ImageRedaction.decode)
     }
 
-    func encode(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool) -> Data? {
-        ImageRedaction.png(image, boxes: boxes, placeholders: placeholders)
+    func encode(_ image: CGImage, boxes: [RedactionBox], style: MaskStyle) -> Data? {
+        ImageRedaction.png(image, boxes: boxes, style: style)
     }
 
     func write(_ data: Data, to url: URL) throws {
@@ -136,6 +143,7 @@ enum ImageRedaction {
     private static let tokenPattern = try! NSRegularExpression(pattern: #"\S+"#)
     private static let blackColor = CGColor(gray: 0, alpha: 1)
     private static let whiteColor = CGColor(gray: 1, alpha: 1)
+    private static let ciContext = CIContext()
 
     static func decode(_ data: Data) -> CGImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
@@ -148,8 +156,8 @@ enum ImageRedaction {
         return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 
-    static func scan(_ image: CGImage, custom: String, rules: [RegexRule]) throws -> [RedactionBox] {
-        try recognize(image).flatMap { $0.detected(custom: custom, rules: rules) }
+    static func scan(_ image: CGImage, custom: String, rules: [RegexRule], detectNames: Bool = false) throws -> [RedactionBox] {
+        try recognize(image).flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
     }
 
     static func recognize(_ image: CGImage) throws -> [OCRLine] {
@@ -199,6 +207,33 @@ enum ImageRedaction {
     }
 
     static func render(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool = false) -> CGImage? {
+        render(image, boxes: boxes, style: placeholders ? .placeholder : .solid)
+    }
+
+    private static func pixelRegion(for rect: CGRect, in frame: CGRect) -> CGRect {
+        CGRect(x: rect.minX * frame.width, y: (1 - rect.maxY) * frame.height,
+               width: rect.width * frame.width, height: rect.height * frame.height).integral
+    }
+
+    private static func filteredRegionImage(_ source: CIImage, extent: CGRect, region: CGRect, style: MaskStyle) -> CGImage? {
+        let clamped = source.clampedToExtent()
+        let filtered: CIImage
+        switch style {
+        case .blur:
+            let radius = max(10, min(40, region.height * 0.35))
+            filtered = clamped.applyingGaussianBlur(sigma: radius)
+        case .pixelate:
+            let scale = max(12, min(48, region.height * 0.28))
+            filtered = clamped.applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: scale])
+        case .placeholder, .solid:
+            return nil
+        }
+        let crop = region.intersection(extent)
+        guard !crop.isEmpty else { return nil }
+        return ciContext.createCGImage(filtered.cropped(to: crop), from: crop)
+    }
+
+    static func render(_ image: CGImage, boxes: [RedactionBox], style: MaskStyle) -> CGImage? {
         let w = image.width, h = image.height
         guard boxes.contains(where: { $0.enabled }),
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
@@ -208,19 +243,30 @@ enum ImageRedaction {
         ctx.fill(frame)
         ctx.draw(image, in: frame)
         ctx.setShouldAntialias(false)
-        for (index, box) in boxes.enumerated() where box.enabled {
-            ctx.setFillColor(placeholders ? MaskColors.cgColor(at: index) : blackColor)
-            let r = box.rect
-            ctx.fill(CGRect(x: r.minX * frame.width, y: (1 - r.maxY) * frame.height,
-                            width: r.width * frame.width, height: r.height * frame.height).integral)
+
+        if style == .blur || style == .pixelate {
+            let ciImage = CIImage(cgImage: image)
+            for box in boxes where box.enabled {
+                let region = pixelRegion(for: box.rect, in: frame)
+                if let filtered = filteredRegionImage(ciImage, extent: frame, region: region, style: style) {
+                    ctx.draw(filtered, in: region.intersection(frame))
+                } else {
+                    ctx.setFillColor(blackColor)
+                    ctx.fill(region)
+                }
+            }
+            return ctx.makeImage()
         }
-        if placeholders {
+
+        for (index, box) in boxes.enumerated() where box.enabled {
+            ctx.setFillColor(style == .placeholder ? MaskColors.cgColor(at: index) : blackColor)
+            ctx.fill(pixelRegion(for: box.rect, in: frame))
+        }
+        if style == .placeholder {
             let labels = RedactionBox.placeholderLabels(for: boxes)
             ctx.setShouldAntialias(true)
             for (index, box) in boxes.enumerated() where box.enabled {
-                let r = box.rect
-                let region = CGRect(x: r.minX * frame.width, y: (1-r.maxY) * frame.height,
-                                    width: r.width * frame.width, height: r.height * frame.height).integral
+                let region = pixelRegion(for: box.rect, in: frame)
                 let label = labels[index]
                 // Measure glyphs and scale the font uniformly, preserving its proportions.
                 let padding = min(8, max(1, region.height * 0.14))
@@ -251,7 +297,11 @@ enum ImageRedaction {
     }
 
     static func png(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool = false) -> Data? {
-        guard let output = render(image, boxes: boxes, placeholders: placeholders) else { return nil }
+        png(image, boxes: boxes, style: placeholders ? .placeholder : .solid)
+    }
+
+    static func png(_ image: CGImage, boxes: [RedactionBox], style: MaskStyle) -> Data? {
+        guard let output = render(image, boxes: boxes, style: style) else { return nil }
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, output, nil)

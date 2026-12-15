@@ -1,6 +1,6 @@
 import Foundation
 
-struct RegexRule: Identifiable, Equatable, Sendable {
+struct RegexRule: Identifiable, Equatable, Codable, Sendable {
     var id = UUID()
     var name: String
     var pattern: String

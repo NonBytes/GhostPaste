@@ -57,7 +57,6 @@ struct DetectedValuesTableView: View {
                         .font(.system(.callout, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .textSelection(.enabled)
                 }.width(min: 200, ideal: 200)
                 TableColumn("Placeholder", value: \.replacement).width(min: 120, max: 120)
                 TableColumn("Count") { entry in
@@ -77,6 +76,15 @@ struct DetectedValuesTableView: View {
                 }.width(min: 50, max: 50)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contextMenu(forSelectionType: MaskReplacement.ID.self) { items in
+                let targets = items.isEmpty ? selection : items
+                let texts = replacements
+                    .filter { targets.contains($0.id) }
+                    .map(\.original)
+                if !texts.isEmpty {
+                    Button("Copy original text", systemImage: "doc.on.doc") { copyLinesToPasteboard(texts) }
+                }
+            }
             .overlay {
                 if replacements.isEmpty {
                     VStack(spacing: 12) {

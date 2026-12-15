@@ -2,6 +2,22 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+func copyLinesToPasteboard(_ lines: [String]) {
+    guard !lines.isEmpty else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+}
+
+func confirmReviewAlert(_ title: String, _ message: String) -> Bool {
+    let confirmation = NSAlert()
+    confirmation.messageText = title
+    confirmation.informativeText = message
+    confirmation.alertStyle = .informational
+    confirmation.addButton(withTitle: "Yes")
+    confirmation.addButton(withTitle: "No").keyEquivalent = "\u{1b}"
+    return confirmation.runModal() == .alertFirstButtonReturn
+}
+
 struct ImageNotice: Equatable {
     let text: String
     var isError = false
@@ -9,15 +25,15 @@ struct ImageNotice: Equatable {
 
 @MainActor @Observable final class ImageSession {
     @ObservationIgnored private let decode: @Sendable (ImageInput) async -> CGImage?
-    @ObservationIgnored private let encode: @Sendable (CGImage, [RedactionBox], Bool) async -> Data?
+    @ObservationIgnored private let encode: @Sendable (CGImage, [RedactionBox], MaskStyle) async -> Data?
     @ObservationIgnored private let recognize: @Sendable (CGImage) async throws -> [OCRLine]
 
     init(recognize: @escaping @Sendable (CGImage) async throws -> [OCRLine] = {
         try await OCRService.shared.recognize($0)
     }, decode: @escaping @Sendable (ImageInput) async -> CGImage? = {
         await ImageIOService.shared.decode($0)
-    }, encode: @escaping @Sendable (CGImage, [RedactionBox], Bool) async -> Data? = {
-        await ImageIOService.shared.encode($0, boxes: $1, placeholders: $2)
+    }, encode: @escaping @Sendable (CGImage, [RedactionBox], MaskStyle) async -> Data? = {
+        await ImageIOService.shared.encode($0, boxes: $1, style: $2)
     }) {
         self.recognize = recognize
         self.decode = decode
@@ -32,10 +48,11 @@ struct ImageNotice: Equatable {
     private var ocrCache: [OCRLine]?
     private var latestCustom = ""
     private var latestRules: [RegexRule] = []
+    private var latestDetectNames = false
     var matching = false
     @ObservationIgnored private var matchGeneration = UUID()
     @ObservationIgnored private var matchWorker: Task<Void, Never>?
-    @ObservationIgnored private var pendingMatch: (token: UUID, lines: [OCRLine], custom: String, rules: [RegexRule])?
+    @ObservationIgnored private var pendingMatch: (token: UUID, lines: [OCRLine], custom: String, rules: [RegexRule], detectNames: Bool)?
 
     private func invalidateMatching() {
         matchGeneration = UUID()
@@ -49,7 +66,7 @@ struct ImageNotice: Equatable {
         guard let image else { previewTask?.cancel(); renderedPreview = nil; return }
         guard !previewRendering else { return }
         previewTask?.cancel()
-        let boxes = boxes, labels = placeholders
+        let boxes = boxes, style = maskStyle
         guard boxes.contains(where: { $0.enabled }) else { renderedPreview = image; return }
         previewTask = Task {
             // Coalesce slider edits while leaving drawing and scrolling responsive.
@@ -57,7 +74,7 @@ struct ImageNotice: Equatable {
             guard !Task.isCancelled else { return }
             previewRendering = true
             let output = await Task.detached(priority: .userInitiated) {
-                ImageRedaction.render(image, boxes: boxes, placeholders: labels) ?? image
+                ImageRedaction.render(image, boxes: boxes, style: style) ?? image
             }.value
             previewRendering = false
             guard previewGeneration == token else { refreshPreview(); return }
@@ -76,7 +93,11 @@ struct ImageNotice: Equatable {
             }
         }
     }
-    var placeholders = true { didSet { exportRevision = UUID(); refreshPreview() } }
+    var maskStyle: MaskStyle = .placeholder { didSet { exportRevision = UUID(); refreshPreview() } }
+    var placeholders: Bool {
+        get { maskStyle == .placeholder }
+        set { maskStyle = newValue ? .placeholder : .solid }
+    }
     private var restoring = false
     private var undoStack: [[RedactionBox]] = []
     private var redoStack: [[RedactionBox]] = []
@@ -106,6 +127,11 @@ struct ImageNotice: Equatable {
     var busy = false
     var loading = false
     var exporting = false
+    var queue: [URL] = []
+    var queueIndex = 0
+    var hasQueue: Bool { queue.count > 1 }
+    var canGoPrevious: Bool { queueIndex > 0 && !loading && !exporting }
+    var canGoNext: Bool { queueIndex + 1 < queue.count && !loading && !exporting }
     private var loadGeneration = UUID()
     private var exportRevision = UUID()
     var canExport: Bool {
@@ -135,19 +161,45 @@ struct ImageNotice: Equatable {
         original = false
         zoom = 1
         notice = nil
+        queue = []
+        queueIndex = 0
         if NSPasteboard.general.changeCount == copiedChange { NSPasteboard.general.clearContents() }
         copiedChange = nil
     }
 
-    func load(_ data: Data?, custom: String, rules: [RegexRule]) {
-        load(.data(data), custom: custom, rules: rules)
+    func load(_ data: Data?, custom: String, rules: [RegexRule], detectNames: Bool = false) {
+        queue = []
+        queueIndex = 0
+        load(.data(data), custom: custom, rules: rules, detectNames: detectNames)
     }
 
-    func loadFile(_ url: URL, custom: String, rules: [RegexRule]) {
-        load(.file(url), custom: custom, rules: rules)
+    func loadFile(_ url: URL, custom: String, rules: [RegexRule], detectNames: Bool = false) {
+        loadFiles([url], custom: custom, rules: rules, detectNames: detectNames)
     }
 
-    private func load(_ source: ImageInput, custom: String, rules: [RegexRule]) {
+    func loadFiles(_ urls: [URL], custom: String, rules: [RegexRule], detectNames: Bool = false) {
+        guard let first = urls.first else { return }
+        queue = urls
+        queueIndex = 0
+        load(.file(first), custom: custom, rules: rules, detectNames: detectNames)
+    }
+
+    func previousImage(custom: String, rules: [RegexRule], detectNames: Bool) {
+        guard canGoPrevious else { return }
+        stepQueue(by: -1, custom: custom, rules: rules, detectNames: detectNames)
+    }
+
+    func nextImage(custom: String, rules: [RegexRule], detectNames: Bool) {
+        guard canGoNext else { return }
+        stepQueue(by: 1, custom: custom, rules: rules, detectNames: detectNames)
+    }
+
+    private func stepQueue(by delta: Int, custom: String, rules: [RegexRule], detectNames: Bool) {
+        queueIndex += delta
+        load(.file(queue[queueIndex]), custom: custom, rules: rules, detectNames: detectNames)
+    }
+
+    private func load(_ source: ImageInput, custom: String, rules: [RegexRule], detectNames: Bool = false) {
         let token = UUID()
         loadGeneration = token
         exportRevision = UUID()
@@ -158,6 +210,7 @@ struct ImageNotice: Equatable {
         notice = nil
         latestCustom = custom
         latestRules = rules
+        latestDetectNames = detectNames
         let decode = decode
         Task {
             let decoded = await decode(source)
@@ -177,18 +230,19 @@ struct ImageNotice: Equatable {
             resetHistory()
             zoom = 1
             original = false
-            scan(latestCustom, latestRules)
+            scan(latestCustom, latestRules, detectNames: latestDetectNames)
         }
     }
 
-    func scan(_ custom: String, _ rules: [RegexRule], forceOCR: Bool = false) {
+    func scan(_ custom: String, _ rules: [RegexRule], detectNames: Bool = false, forceOCR: Bool = false) {
         latestCustom = custom
         latestRules = rules
+        latestDetectNames = detectNames
         guard !loading, let image else { return }
         if busy { return }
         if !forceOCR, let ocrCache {
             reusedOCR = true
-            applyOCR(ocrCache, custom: custom, rules: rules)
+            applyOCR(ocrCache, custom: custom, rules: rules, detectNames: detectNames)
             return
         }
         let token = UUID()
@@ -215,24 +269,24 @@ struct ImageNotice: Equatable {
             switch result {
             case .success(let lines):
                 ocrCache = lines
-                applyOCR(lines, custom: latestCustom, rules: latestRules)
+                applyOCR(lines, custom: latestCustom, rules: latestRules, detectNames: latestDetectNames)
             case .failure:
                 notice = ImageNotice(text: "OCR failed. Draw masks manually or retry.", isError: true)
             }
         }
     }
 
-    func applyOCR(_ lines: [OCRLine], custom: String, rules: [RegexRule]) {
+    func applyOCR(_ lines: [OCRLine], custom: String, rules: [RegexRule], detectNames: Bool = false) {
         let token = UUID()
         matchGeneration = token
-        pendingMatch = (token, lines, custom, rules)
+        pendingMatch = (token, lines, custom, rules, detectNames)
         matching = true
         guard matchWorker == nil else { return }
         matchWorker = Task {
             while let job = pendingMatch {
                 pendingMatch = nil
                 let found = await Task.detached(priority: .userInitiated) {
-                    job.lines.flatMap { $0.detected(custom: job.custom, rules: job.rules) }
+                    job.lines.flatMap { $0.detected(custom: job.custom, rules: job.rules, detectNames: job.detectNames) }
                 }.value
                 guard job.token == matchGeneration else { continue }
                 boxes = found + boxes.filter { $0.label == "Manual" }
@@ -253,13 +307,13 @@ struct ImageNotice: Equatable {
     struct ExportSnapshot {
         let image: CGImage
         let boxes: [RedactionBox]
-        let placeholders: Bool
+        let style: MaskStyle
         let revision: UUID
     }
 
     private func exportSnapshot() -> ExportSnapshot? {
         guard canExport, let image else { return nil }
-        return ExportSnapshot(image: image, boxes: boxes, placeholders: placeholders, revision: exportRevision)
+        return ExportSnapshot(image: image, boxes: boxes, style: maskStyle, revision: exportRevision)
     }
 
     // Also used by regression tests without opening save/confirmation dialogs.
@@ -271,7 +325,7 @@ struct ImageNotice: Equatable {
     }
 
     private func prepareExport(_ snapshot: ExportSnapshot) async -> Data? {
-        let data = await encode(snapshot.image, snapshot.boxes, snapshot.placeholders)
+        let data = await encode(snapshot.image, snapshot.boxes, snapshot.style)
         guard snapshot.revision == exportRevision else {
             if image != nil && !loading {
                 notice = ImageNotice(text: "Image or masks changed. Copy or export again.", isError: true)
@@ -287,13 +341,10 @@ struct ImageNotice: Equatable {
 
     func export(copy: Bool) {
         guard canExport else { return }
-        let confirmation = NSAlert()
-        confirmation.messageText = "Have you reviewed the masked image?"
-        confirmation.informativeText = "Check that all customer information and secrets are covered before " + (copy ? "copying the image." : "exporting the image.")
-        confirmation.alertStyle = .informational
-        confirmation.addButton(withTitle: "Yes")
-        confirmation.addButton(withTitle: "No").keyEquivalent = "\u{1b}"
-        guard confirmation.runModal() == .alertFirstButtonReturn else { return }
+        guard confirmReviewAlert(
+            "Have you reviewed the masked image?",
+            "Check that all customer information and secrets are covered before " + (copy ? "copying the image." : "exporting the image.")
+        ) else { return }
         var destination: URL?
         if !copy {
             let panel = NSSavePanel()
@@ -328,11 +379,47 @@ struct ImageNotice: Equatable {
         }
     }
 
+    func exportAll(custom: String, rules: [RegexRule], detectNames: Bool) {
+        guard hasQueue, !exporting, !loading else { return }
+        guard confirmReviewAlert(
+            "Export all \(queue.count) images?",
+            "Each image will be scanned locally with your current masking rules and saved as a redacted PNG."
+        ) else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Export Here"
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        let urls = queue
+        let style = maskStyle
+        let decode = decode
+        let recognize = recognize
+        let encode = encode
+        exporting = true
+        notice = nil
+        Task {
+            defer { exporting = false }
+            var saved = 0
+            for url in urls {
+                guard let cgImage = await decode(.file(url)),
+                      let lines = try? await recognize(cgImage) else { continue }
+                let detectedBoxes = lines.flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
+                guard let data = await encode(cgImage, detectedBoxes, style) else { continue }
+                let stem = url.deletingPathExtension().lastPathComponent
+                let dest = folder.appendingPathComponent("\(stem)-redacted.png")
+                if (try? await ImageIOService.shared.write(data, to: dest)) != nil { saved += 1 }
+            }
+            notice = ImageNotice(text: "Exported \(saved) of \(urls.count) PNGs.", isError: saved < urls.count)
+        }
+    }
+
 }
 
 struct ImageWorkspace: View {
     @Bindable var session: ImageSession
     @Binding var imageMode: Bool
+    @Binding var detectNames: Bool
     let custom: String
     let rules: [RegexRule]
     let words: () -> Void
@@ -350,7 +437,7 @@ struct ImageWorkspace: View {
             canUndo: session.canUndo && !session.busy,
             redo: { session.redo() },
             canRedo: session.canRedo && !session.busy,
-            rescan: { session.scan(custom, rules, forceOCR: true) },
+            rescan: { session.scan(custom, rules, detectNames: detectNames, forceOCR: true) },
             canRescan: session.image != nil && !session.busy && !session.loading,
             exportPNG: { session.export(copy: false) },
             canExport: ready,
@@ -378,6 +465,18 @@ struct ImageWorkspace: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(session.original ? "Original image" : "Image for AI").font(.headline)
+                        if session.hasQueue {
+                            Button { session.previousImage(custom: custom, rules: rules, detectNames: detectNames) } label: {
+                                Image(systemName: "chevron.left")
+                            }.disabled(!session.canGoPrevious).help("Previous image")
+                            Text("\(session.queueIndex + 1) / \(session.queue.count)")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Button { session.nextImage(custom: custom, rules: rules, detectNames: detectNames) } label: {
+                                Image(systemName: "chevron.right")
+                            }.disabled(!session.canGoNext).help("Next image")
+                            Button("Export All…") { session.exportAll(custom: custom, rules: rules, detectNames: detectNames) }
+                                .disabled(session.exporting || session.loading)
+                        }
                         Spacer()
                         Button {
                             session.original.toggle()
@@ -415,7 +514,15 @@ struct ImageWorkspace: View {
                             .keyboardShortcut("z", modifiers: [.command, .shift])
                             .disabled(!session.canRedo || session.busy)
                     }
-                    Toggle("Show placeholders on masked areas", isOn: $session.placeholders).toggleStyle(.switch)
+                    HStack {
+                        Text("Mask style").font(.callout)
+                        Picker("Mask style", selection: $session.maskStyle) {
+                            ForEach(MaskStyle.allCases) { style in
+                                Text(style.rawValue).tag(style)
+                            }
+                        }.pickerStyle(.segmented).labelsHidden()
+                    }
+                    Toggle("Detect names & orgs (on-device)", isOn: $detectNames).toggleStyle(.switch)
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Custom masking").font(.headline)
@@ -449,6 +556,7 @@ struct ImageWorkspace: View {
                         .disabled(!ready)
                     Button("Copy for AI", systemImage: "doc.on.doc") { session.export(copy: true) }
                         .buttonStyle(ActionButtonStyle(primary: true))
+                        .keyboardShortcut("c")
                         .disabled(!ready)
                 }
             }.frame(maxWidth: .infinity)
@@ -456,10 +564,19 @@ struct ImageWorkspace: View {
         }.buttonStyle(ActionButtonStyle()).padding(24).frame(minWidth: 1220, minHeight: 780)
             .background(Theme.background).tint(Theme.blue)
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first, url.isFileURL else { return false }
-            open(url)
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty else { return false }
+            session.loadFiles(files, custom: custom, rules: rules, detectNames: detectNames)
             return true
         } isTargeted: { targeted = $0 }
+        .focusable()
+        .onKeyPress(.delete) { removeSelectedManualBox() }
+        .onKeyPress(.deleteForward) { removeSelectedManualBox() }
+        .onKeyPress(.escape) {
+            guard selected != nil else { return .ignored }
+            selected = nil
+            return .handled
+        }
         .sheet(isPresented: $showingAreasTable) {
             RedactionAreasTableView(session: session)
         }
@@ -475,18 +592,31 @@ struct ImageWorkspace: View {
     private var ready: Bool { session.canExport }
 
     private func open(_ url: URL) {
-        session.loadFile(url, custom: custom, rules: rules)
+        session.loadFile(url, custom: custom, rules: rules, detectNames: detectNames)
     }
 
     private func openPanel() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
-        if panel.runModal() == .OK, let url = panel.url { open(url) }
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            session.loadFiles(panel.urls, custom: custom, rules: rules, detectNames: detectNames)
+        }
     }
 
     private func pasteImage() {
         let pb = NSPasteboard.general
-        session.load(pb.data(forType: .png) ?? pb.data(forType: .tiff), custom: custom, rules: rules)
+        session.load(pb.data(forType: .png) ?? pb.data(forType: .tiff), custom: custom, rules: rules, detectNames: detectNames)
+    }
+
+    private func removeSelectedManualBox() -> KeyPress.Result {
+        guard let selected,
+              let index = session.boxes.firstIndex(where: { $0.id == selected && $0.label == "Manual" }) else {
+            return .ignored
+        }
+        session.boxes.remove(at: index)
+        self.selected = nil
+        return .handled
     }
 
     private var sidebar: some View {
@@ -547,7 +677,7 @@ struct ImageWorkspace: View {
                         .help("Time from OCR request to recognition completion, including queue and setup. Excludes masking and preview rendering. Cached results retain the last measured OCR time.")
                 }
                 Spacer(minLength: 0)
-                Button("Rescan", systemImage: "arrow.clockwise") { session.scan(custom, rules, forceOCR: true) }
+                Button("Rescan", systemImage: "arrow.clockwise") { session.scan(custom, rules, detectNames: detectNames, forceOCR: true) }
                     .disabled(session.image == nil || session.busy || session.loading)
             }
             if let index = session.boxes.firstIndex(where: { $0.id == selected }) {
@@ -593,7 +723,7 @@ struct ImageWorkspace: View {
             }
             HStack(spacing: 8) {
                 Image(systemName: box.enabled ? "arrow.turn.down.right" : "eye")
-                Text(box.enabled ? (session.placeholders ? placeholderLabel : "Solid black") : "Keep original")
+                Text(box.enabled ? (session.maskStyle == .placeholder ? placeholderLabel : session.maskStyle.rawValue) : "Keep original")
                     .font(.system(.callout, design: .monospaced).weight(.semibold))
             }.foregroundStyle(box.enabled ? color : .secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)

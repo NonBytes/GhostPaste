@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct CustomWordsView: View {
     @Binding var custom: String
+    @Binding var saveRulesLocally: Bool
     @State private var importing = false
     @State private var exporting = false
     @State private var exportDocument = WordListDocument(text: "")
@@ -23,6 +24,8 @@ struct CustomWordsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Toggle("Save locally", isOn: $saveRulesLocally).toggleStyle(.switch)
+                    .help("Save custom words and regex rules on this Mac across app launches")
             }
             HStack(spacing: 10) {
                 Button {

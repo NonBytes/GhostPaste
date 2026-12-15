@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0D7197BDC1AC653910F04D6F /* CustomWordsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1492A3BE2A27297C822ED51D /* CustomWordsTests.swift */; };
+		0FDEBD0ED42C22BB35ECEBDB /* NewFeaturesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53B13DECD23582104CD4303C /* NewFeaturesTests.swift */; };
 		17B8991F1D9759B71F6BBFCB /* ImageRedactionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60C6443917AE4653B57815E9 /* ImageRedactionTests.swift */; };
 		4E57107AD6AC926FBF93E4B0 /* RegexRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7443734A9080B444A02ED640 /* RegexRule.swift */; };
 		58F933C2DEAFEB65046981CB /* CustomWordsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BFF78BD2578C17910CE0A73 /* CustomWordsView.swift */; };
@@ -23,6 +24,7 @@
 		B49EE94590E29124AC72F728 /* RedactionAreasTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 538BF3CEA68AB2146A4735C9 /* RedactionAreasTableView.swift */; };
 		B510CDBF14531507D485A4F6 /* RedactLens.icns in Resources */ = {isa = PBXBuildFile; fileRef = 9886B2C59D8E556C15E3A048 /* RedactLens.icns */; };
 		BA0004C3C607DA6B28D79F1E /* TextMaskSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0023043A1EC233ADA94212A /* TextMaskSessionTests.swift */; };
+		C0273B9FA72A77BE18D05C6F /* RulesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C98ADD864CC576380CA2C600 /* RulesStore.swift */; };
 		C0DCC8643951FE66383AF967 /* RegexRulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDA5534FC25C813CC5FB7BA6 /* RegexRulesView.swift */; };
 		D26B9F650F9C89AB9E3D6A82 /* CustomWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76FD9C93CB45FF47B6AB847E /* CustomWords.swift */; };
 		DBB0C3548DFC497CF3036E2E /* HighlightedTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBF8FD1460DDDF745314CB76 /* HighlightedTextEditor.swift */; };
@@ -50,6 +52,7 @@
 		4A67010DD34FC056E730FB12 /* RegexRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegexRuleTests.swift; sourceTree = "<group>"; };
 		4FD06285DD3EE0E393FAA05C /* ImagePanScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePanScrollView.swift; sourceTree = "<group>"; };
 		538BF3CEA68AB2146A4735C9 /* RedactionAreasTableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedactionAreasTableView.swift; sourceTree = "<group>"; };
+		53B13DECD23582104CD4303C /* NewFeaturesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewFeaturesTests.swift; sourceTree = "<group>"; };
 		60C6443917AE4653B57815E9 /* ImageRedactionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageRedactionTests.swift; sourceTree = "<group>"; };
 		60FE22356AA732CCCC061C56 /* ExpandedTextEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpandedTextEditor.swift; sourceTree = "<group>"; };
 		69B228F14F6F8D46CBF66145 /* OCRService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRService.swift; sourceTree = "<group>"; };
@@ -64,6 +67,7 @@
 		9886B2C59D8E556C15E3A048 /* RedactLens.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = RedactLens.icns; sourceTree = "<group>"; };
 		9E257B52DBED5F5A80A53699 /* RedactLens.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RedactLens.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B0023043A1EC233ADA94212A /* TextMaskSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextMaskSessionTests.swift; sourceTree = "<group>"; };
+		C98ADD864CC576380CA2C600 /* RulesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesStore.swift; sourceTree = "<group>"; };
 		D687B1380B37390657339FEF /* MaskDataTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MaskDataTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DDA5534FC25C813CC5FB7BA6 /* RegexRulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegexRulesView.swift; sourceTree = "<group>"; };
 		E477D7D9AA3AA5E29A4340DA /* RedactLens.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = RedactLens.png; sourceTree = "<group>"; };
@@ -100,6 +104,7 @@
 				538BF3CEA68AB2146A4735C9 /* RedactionAreasTableView.swift */,
 				7443734A9080B444A02ED640 /* RegexRule.swift */,
 				DDA5534FC25C813CC5FB7BA6 /* RegexRulesView.swift */,
+				C98ADD864CC576380CA2C600 /* RulesStore.swift */,
 				FD28A48ADB92A07D67168138 /* TextMaskSession.swift */,
 			);
 			name = MaskData;
@@ -123,6 +128,7 @@
 				60C6443917AE4653B57815E9 /* ImageRedactionTests.swift */,
 				F49D479A3FAFA65940EC4C64 /* ImageSessionTests.swift */,
 				816F1DCD0B95A5FE94CED742 /* MaskerTests.swift */,
+				53B13DECD23582104CD4303C /* NewFeaturesTests.swift */,
 				4A67010DD34FC056E730FB12 /* RegexRuleTests.swift */,
 				B0023043A1EC233ADA94212A /* TextMaskSessionTests.swift */,
 			);
@@ -240,6 +246,7 @@
 				B49EE94590E29124AC72F728 /* RedactionAreasTableView.swift in Sources */,
 				4E57107AD6AC926FBF93E4B0 /* RegexRule.swift in Sources */,
 				C0DCC8643951FE66383AF967 /* RegexRulesView.swift in Sources */,
+				C0273B9FA72A77BE18D05C6F /* RulesStore.swift in Sources */,
 				60A400464A386020797BCB37 /* TextMaskSession.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -253,6 +260,7 @@
 				17B8991F1D9759B71F6BBFCB /* ImageRedactionTests.swift in Sources */,
 				8F23A1AB53FEB8965D427A72 /* ImageSessionTests.swift in Sources */,
 				FBEB84F71AB278B9DC19A36E /* MaskerTests.swift in Sources */,
+				0FDEBD0ED42C22BB35ECEBDB /* NewFeaturesTests.swift in Sources */,
 				DEB7B4160792AA4AB383AC89 /* RegexRuleTests.swift in Sources */,
 				BA0004C3C607DA6B28D79F1E /* TextMaskSessionTests.swift in Sources */,
 			);
@@ -290,13 +298,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 0.4.4;
+				CURRENT_PROJECT_VERSION = 0.5.0;
 				INFOPLIST_FILE = Config/App.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.4.4;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.maskdata.app;
 				PRODUCT_MODULE_NAME = MaskData;
 				SDKROOT = macosx;
@@ -373,13 +381,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 0.4.4;
+				CURRENT_PROJECT_VERSION = 0.5.0;
 				INFOPLIST_FILE = Config/App.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.4.4;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.maskdata.app;
 				PRODUCT_MODULE_NAME = MaskData;
 				SDKROOT = macosx;

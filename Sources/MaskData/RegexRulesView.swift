@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RegexRulesView: View {
     @Binding var rules: [RegexRule]
+    @Binding var saveRulesLocally: Bool
     @State private var editing = false
     @State private var draft = RegexRule(name: "", pattern: "")
     @State private var sample = ""
@@ -24,6 +25,8 @@ struct RegexRulesView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Toggle("Save locally", isOn: $saveRulesLocally).toggleStyle(.switch)
+                    .help("Save custom words and regex rules on this Mac across app launches")
                 Button("Add rule", systemImage: "curlybraces") {
                     draft = RegexRule(name: "", pattern: "")
                     sample = ""

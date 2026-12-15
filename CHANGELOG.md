@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — 2026-12-16
+
+- Add opt-in local persistence (`Save locally`) for custom words and regex rules in Application Support.
+- Add opt-in on-device name and organization detection (`NLTagger`) for both Text and Image modes.
+- Add `Blur` and `Pixelate` mask styles alongside `Placeholder` and `Solid black`.
+- Support multi-image queues (`<` / `>`, `Export All…`) and canvas keyboard shortcuts (`Delete` to remove selected manual area, `Esc` to deselect).
+- Add `⌘C` shortcut and review confirmation to `Copy for AI` in both Text and Image modes.
+- Allow clicking anywhere on a row in `Detected values` and `Redaction areas` tables to select it, and right-clicking to copy original text.
+
 ## 0.4.4 — 2026-12-16
 
 - Upscale low-resolution screenshots (`<= 1600 px` max side) 2x before Vision OCR to improve recognition on small or thin Thai text.
