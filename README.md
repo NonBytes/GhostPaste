@@ -8,7 +8,7 @@ A native macOS app to mask customer information and secrets before pasting text 
 
 Choose Image and paste a screenshot (⌘V), drop a local file, or use Open image (⌘O). Apple Vision runs on-device. Matching OCR lines are covered in black using built-in detection plus your custom words and regex rules. Image mode always runs built-in detection. Rescan resets automatic toggles and retains manual boxes.
 
-Check the preview at higher zoom. Use Show original to compare, then turn it off and drag over any missed content. Check names, Thai text, codes and secrets split across lines manually. Language availability depends on macOS. The first frame of still images up to 40 MP and 16,384 pixels per side is supported.
+Enable Placeholders to show category labels on opaque masks. Select an area with the scope button to adjust its position and size. Undo/Redo restores area edits. Placeholder numbering follows region order. Check the preview at higher zoom. Use Show original to compare, then turn it off and drag over any missed content. Check names, Thai text, codes and secrets split across lines manually. Language availability depends on macOS. The first frame of still images up to 40 MP and 16,384 pixels per side is supported.
 
 Enable at least one mask and confirm review to copy or export a flattened PNG. The app renders a fresh opaque bitmap without copying source metadata. Clear image removes the current image and clears its last copy if the clipboard is unchanged. Clipboard managers may retain earlier copies.
 

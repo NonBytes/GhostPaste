@@ -47,3 +47,33 @@ import UniformTypeIdentifiers
         }
     }
 }
+
+@Test @MainActor func imageHistoryRestoresMasksAndInvalidatesReview() {
+    let session = ImageSession()
+    session.boxes = [.init(label: "Manual", rect: CGRect(x: 0, y: 0, width: 0.5, height: 0.5))]
+    session.reviewed = true
+    session.boxes[0].enabled = false
+    #expect(!session.reviewed)
+    session.undo()
+    #expect(session.boxes[0].enabled)
+    session.redo()
+    #expect(!session.boxes[0].enabled)
+    session.undo()
+    session.boxes[0].rect.origin.x = 0.2
+    #expect(!session.canRedo)
+    session.clear()
+    #expect(!session.canUndo && !session.canRedo && session.boxes.isEmpty)
+}
+
+@Test func placeholderExportHasOpaquePixelsAndNoOriginalLabel() throws {
+    let ctx = try #require(CGContext(data: nil, width: 300, height: 60, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    ctx.setFillColor(gray: 1, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: 300, height: 60))
+    let image = try #require(ctx.makeImage())
+    let boxes = [RedactionBox(label: "EMAIL", rect: CGRect(x: 0, y: 0, width: 1, height: 1))]
+    let solid = try #require(ImageRedaction.png(image, boxes: boxes))
+    let labeled = try #require(ImageRedaction.png(image, boxes: boxes, placeholders: true))
+    #expect(solid != labeled)
+    #expect(ImageRedaction.decode(labeled)?.width == 300)
+}

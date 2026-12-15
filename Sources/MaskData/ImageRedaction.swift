@@ -2,12 +2,13 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import Vision
+import CoreText
 
 struct RedactionBox: Identifiable, Equatable {
     let id = UUID()
     let label: String
     // Unit coordinates, origin at top left, independent of zoom.
-    let rect: CGRect
+    var rect: CGRect
     var enabled = true
 
     static func detected(_ line: String, bounds: CGRect, custom: String, rules: [RegexRule]) -> Self? {
@@ -48,7 +49,7 @@ enum ImageRedaction {
         return (boxes, thai != nil)
     }
 
-    static func png(_ image: CGImage, boxes: [RedactionBox]) -> Data? {
+    static func png(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool = false) -> Data? {
         let w = image.width, h = image.height
         guard boxes.contains(where: { $0.enabled }),
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
@@ -63,6 +64,30 @@ enum ImageRedaction {
             let r = box.rect
             ctx.fill(CGRect(x: r.minX * frame.width, y: (1 - r.maxY) * frame.height,
                             width: r.width * frame.width, height: r.height * frame.height).integral)
+        }
+        if placeholders {
+            ctx.setShouldAntialias(true)
+            for (index, box) in boxes.enumerated() where box.enabled {
+                let r = box.rect
+                let region = CGRect(x: r.minX * frame.width, y: (1-r.maxY) * frame.height,
+                                    width: r.width * frame.width, height: r.height * frame.height).integral
+                let label = "[\(box.label.replacingOccurrences(of: " · ", with: "_"))_\(index+1)]"
+                let font = CTFontCreateWithName("Helvetica" as CFString, min(24, max(4, region.height * 0.55)), nil)
+                let attrs: [NSAttributedString.Key: Any] = [
+                    NSAttributedString.Key(kCTFontAttributeName as String): font,
+                    NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)]
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: label, attributes: attrs))
+                let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+                ctx.saveGState()
+                ctx.clip(to: region)
+                let factor = min(1, max(0.01, (region.width-4)/max(width,1)))
+                ctx.translateBy(x: region.minX+2, y: region.minY+region.height*0.25)
+                ctx.scaleBy(x: factor, y: 1)
+                ctx.textMatrix = .identity
+                ctx.textPosition = .zero
+                CTLineDraw(line, ctx)
+                ctx.restoreGState()
+            }
         }
         let data = NSMutableData()
         guard let output = ctx.makeImage(),

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — 2026-12-15 (Pre-release)
+
+- Add opaque placeholder overlays using the same renderer for preview and PNG export.
+- Add Undo/Redo for area edits and percentage controls for moving and resizing selected areas.
+- Keep whole-line OCR coverage by default for review.
+
 ## 0.3.0 — 2026-12-15
 
 - Add local screenshot OCR with Apple Vision, automatic line masks and manual black rectangles.

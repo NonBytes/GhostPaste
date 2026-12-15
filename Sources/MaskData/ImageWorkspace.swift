@@ -4,7 +4,40 @@ import UniformTypeIdentifiers
 
 @MainActor @Observable final class ImageSession {
     var image: CGImage?
-    var boxes: [RedactionBox] = [] { didSet { reviewed = false } }
+    var boxes: [RedactionBox] = [] {
+        didSet {
+            reviewed = false
+            if !restoring && oldValue != boxes {
+                undoStack.append(oldValue)
+                if undoStack.count > 60 { undoStack.removeFirst() }
+                redoStack.removeAll()
+            }
+        }
+    }
+    var placeholders = false { didSet { reviewed = false } }
+    private var restoring = false
+    private var undoStack: [[RedactionBox]] = []
+    private var redoStack: [[RedactionBox]] = []
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
+    func undo() {
+        guard let previous = undoStack.popLast() else { return }
+        redoStack.append(boxes)
+        restoring = true
+        boxes = previous
+        restoring = false
+    }
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(boxes)
+        restoring = true
+        boxes = next
+        restoring = false
+    }
+    private func resetHistory() {
+        undoStack.removeAll()
+        redoStack.removeAll()
+    }
     var reviewed = false
     var original = false
     var zoom = 1.0
@@ -18,6 +51,7 @@ import UniformTypeIdentifiers
         busy = false
         image = nil
         boxes = []
+        resetHistory()
         original = false
         zoom = 1
         message = ""
@@ -33,6 +67,7 @@ import UniformTypeIdentifiers
         }
         image = decoded
         boxes = []
+        resetHistory()
         zoom = 1
         original = false
         scan(custom, rules)
@@ -63,7 +98,7 @@ import UniformTypeIdentifiers
     }
 
     func export(copy: Bool) {
-        guard reviewed, !busy, !original, let image, let data = ImageRedaction.png(image, boxes: boxes) else {
+        guard reviewed, !busy, !original, let image, let data = ImageRedaction.png(image, boxes: boxes, placeholders: placeholders) else {
             message = "Unable to render PNG."
             return
         }
@@ -92,6 +127,7 @@ struct ImageWorkspace: View {
     let regex: () -> Void
     @GestureState private var draft: CGRect?
     @State private var targeted = false
+    @State private var selected: UUID?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -107,6 +143,9 @@ struct ImageWorkspace: View {
                     let pb = NSPasteboard.general
                     session.load(pb.data(forType: .png) ?? pb.data(forType: .tiff), custom: custom, rules: rules)
                 }.keyboardShortcut("v")
+                Button("Undo") { session.undo() }.keyboardShortcut("z").disabled(!session.canUndo || session.busy)
+                Button("Redo") { session.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!session.canRedo || session.busy)
+                Toggle("Placeholders", isOn: $session.placeholders).toggleStyle(.switch)
                 Button("Clear image") { session.clear() }
             }
             HStack(spacing: 16) {
@@ -169,6 +208,9 @@ struct ImageWorkspace: View {
                 LazyVStack {
                     ForEach($session.boxes) { $box in
                         HStack {
+                            Button { selected = box.id } label: {
+                                Image(systemName: selected == box.id ? "scope" : "square.dashed")
+                            }.help("Select area to move or resize")
                             Toggle(box.label, isOn: $box.enabled).toggleStyle(.switch)
                             Spacer()
                             if box.label == "Manual" {
@@ -181,10 +223,33 @@ struct ImageWorkspace: View {
                     }
                 }
             }
+            if let index = session.boxes.firstIndex(where: { $0.id == selected }) {
+                Text("Selected area (%)").font(.headline)
+                coordinate("X", index, \.origin.x, 0...max(0, 1-session.boxes[index].rect.width))
+                coordinate("Y", index, \.origin.y, 0...max(0, 1-session.boxes[index].rect.height))
+                coordinate("Width", index, \.size.width, 0.001...max(0.001, 1-session.boxes[index].rect.minX))
+                coordinate("Height", index, \.size.height, 0.001...max(0.001, 1-session.boxes[index].rect.minY))
+            }
             Divider()
             Button("Manage masking words", action: words)
             Button("Regex Rules", action: regex)
         }.padding().background(.white, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func preview(_ image: CGImage) -> CGImage {
+        guard !session.original,
+              let data = ImageRedaction.png(image, boxes: session.boxes, placeholders: session.placeholders),
+              let rendered = ImageRedaction.decode(data) else { return image }
+        return rendered
+    }
+
+    private func coordinate(_ title: String, _ index: Int, _ key: WritableKeyPath<CGRect, CGFloat>, _ limits: ClosedRange<CGFloat>) -> some View {
+        HStack {
+            Text(title).frame(width: 45, alignment: .leading)
+            Slider(value: Binding(get: { session.boxes[index].rect[keyPath: key] },
+                                  set: { session.boxes[index].rect[keyPath: key] = $0 }), in: limits)
+            Text("\(Int(session.boxes[index].rect[keyPath: key]*100))").monospacedDigit().frame(width: 28)
+        }
     }
 
     private func canvas(_ image: CGImage, _ viewport: CGSize) -> some View {
@@ -192,10 +257,11 @@ struct ImageWorkspace: View {
         let w = CGFloat(image.width) * scale, h = CGFloat(image.height) * scale
         return ScrollView([.horizontal, .vertical]) {
             ZStack(alignment: .topLeading) {
-                Image(decorative: image, scale: 1).resizable().frame(width: w, height: h).background(.white)
+                Image(decorative: preview(image), scale: 1).resizable().frame(width: w, height: h).background(.white)
                 if !session.original {
                     ForEach(session.boxes.filter { $0.enabled }) { box in
-                        Rectangle().fill(.black).frame(width: w * box.rect.width, height: h * box.rect.height)
+                        Rectangle().stroke(selected == box.id ? Theme.blue : Color.clear, lineWidth: 2)
+                            .frame(width: w * box.rect.width, height: h * box.rect.height)
                             .offset(x: w * box.rect.minX, y: h * box.rect.minY)
                     }
                     if let draft {
