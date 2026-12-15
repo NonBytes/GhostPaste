@@ -7,13 +7,11 @@ import Vision
 actor OCRService {
     static let shared = OCRService()
     private var accurateRequest: VNRecognizeTextRequest?
-    private var thai = false
 
     private func request() throws -> VNRecognizeTextRequest {
         if let accurateRequest { return accurateRequest }
-        let (request, supportsThai) = try ImageRedaction.makeRequest()
+        let request = try ImageRedaction.makeRequest()
         accurateRequest = request
-        thai = supportsThai
         return request
     }
 
@@ -32,15 +30,15 @@ actor OCRService {
         guard let image = context.makeImage() else { return }
         do {
             let request = try request()
-            _ = try ImageRedaction.perform(image, request: request, thai: thai)
+            _ = try ImageRedaction.perform(image, request: request)
         } catch {
             accurateRequest = nil
         }
     }
 
-    func recognize(_ image: CGImage) throws -> ([OCRLine], Bool) {
+    func recognize(_ image: CGImage) throws -> [OCRLine] {
         let request = try request()
-        do { return try ImageRedaction.perform(image, request: request, thai: thai) }
+        do { return try ImageRedaction.perform(image, request: request) }
         catch {
             accurateRequest = nil
             throw error

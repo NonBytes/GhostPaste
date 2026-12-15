@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3 — 2026-12-16
+
+- Precompile built-in masking and OCR token regular expressions, replace custom literal regex compilation with direct string replacement, and remove intermediate array allocations when counting matches.
+- Remove unused OCR language-flag plumbing and legacy review state across `ImageRedaction`, `OCRService`, and `ImageSession`.
+- Keep the Image sidebar OCR status row uncluttered during image loading and PNG preparation.
+
 ## 0.4.2 — 2026-12-16
 
 - Move image-file reading, decoding, PNG rendering/encoding and file writing off the UI thread.

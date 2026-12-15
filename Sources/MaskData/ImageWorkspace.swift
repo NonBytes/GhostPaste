@@ -10,9 +10,9 @@ struct ImageNotice: Equatable {
 @MainActor @Observable final class ImageSession {
     @ObservationIgnored private let decode: @Sendable (ImageInput) async -> CGImage?
     @ObservationIgnored private let encode: @Sendable (CGImage, [RedactionBox], Bool) async -> Data?
-    @ObservationIgnored private let recognize: @Sendable (CGImage) async throws -> ([OCRLine], Bool)
+    @ObservationIgnored private let recognize: @Sendable (CGImage) async throws -> [OCRLine]
 
-    init(recognize: @escaping @Sendable (CGImage) async throws -> ([OCRLine], Bool) = {
+    init(recognize: @escaping @Sendable (CGImage) async throws -> [OCRLine] = {
         try await OCRService.shared.recognize($0)
     }, decode: @escaping @Sendable (ImageInput) async -> CGImage? = {
         await ImageIOService.shared.decode($0)
@@ -30,13 +30,12 @@ struct ImageNotice: Equatable {
     private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var previewRendering = false
     private var ocrCache: [OCRLine]?
-    private var cachedThai = false
     private var latestCustom = ""
     private var latestRules: [RegexRule] = []
     var matching = false
     @ObservationIgnored private var matchGeneration = UUID()
     @ObservationIgnored private var matchWorker: Task<Void, Never>?
-    @ObservationIgnored private var pendingMatch: (token: UUID, lines: [OCRLine], thai: Bool, custom: String, rules: [RegexRule])?
+    @ObservationIgnored private var pendingMatch: (token: UUID, lines: [OCRLine], custom: String, rules: [RegexRule])?
 
     private func invalidateMatching() {
         matchGeneration = UUID()
@@ -68,7 +67,6 @@ struct ImageNotice: Equatable {
     }
     var boxes: [RedactionBox] = [] {
         didSet {
-            reviewed = false
             exportRevision = UUID()
             refreshPreview()
             if !restoring && oldValue != boxes {
@@ -78,7 +76,7 @@ struct ImageNotice: Equatable {
             }
         }
     }
-    var placeholders = true { didSet { reviewed = false; exportRevision = UUID(); refreshPreview() } }
+    var placeholders = true { didSet { exportRevision = UUID(); refreshPreview() } }
     private var restoring = false
     private var undoStack: [[RedactionBox]] = []
     private var redoStack: [[RedactionBox]] = []
@@ -102,7 +100,6 @@ struct ImageNotice: Equatable {
         undoStack.removeAll()
         redoStack.removeAll()
     }
-    var reviewed = false
     var original = false
     var zoom = 1.0
     var notice: ImageNotice?
@@ -158,7 +155,6 @@ struct ImageNotice: Equatable {
         invalidateMatching()
         busy = false
         loading = true
-        reviewed = false
         notice = nil
         latestCustom = custom
         latestRules = rules
@@ -192,13 +188,12 @@ struct ImageNotice: Equatable {
         if busy { return }
         if !forceOCR, let ocrCache {
             reusedOCR = true
-            applyOCR(ocrCache, thai: cachedThai, custom: custom, rules: rules)
+            applyOCR(ocrCache, custom: custom, rules: rules)
             return
         }
         let token = UUID()
         generation = token
         busy = true
-        reviewed = false
         notice = nil
         reusedOCR = false
         ocrSeconds = nil
@@ -206,7 +201,7 @@ struct ImageNotice: Equatable {
         ocrStartedAt = started
         let recognize = recognize
         let work = Task.detached(priority: .userInitiated) {
-            let result: Result<([OCRLine], Bool), Error>
+            let result: Result<[OCRLine], Error>
             do { result = .success(try await recognize(image)) }
             catch { result = .failure(error) }
             return (result, ProcessInfo.processInfo.systemUptime - started)
@@ -218,20 +213,19 @@ struct ImageNotice: Equatable {
             ocrSeconds = seconds
             ocrStartedAt = nil
             switch result {
-            case .success(let (lines, thai)):
+            case .success(let lines):
                 ocrCache = lines
-                cachedThai = thai
-                applyOCR(lines, thai: thai, custom: latestCustom, rules: latestRules)
+                applyOCR(lines, custom: latestCustom, rules: latestRules)
             case .failure:
                 notice = ImageNotice(text: "OCR failed. Draw masks manually or retry.", isError: true)
             }
         }
     }
 
-    func applyOCR(_ lines: [OCRLine], thai: Bool, custom: String, rules: [RegexRule]) {
+    func applyOCR(_ lines: [OCRLine], custom: String, rules: [RegexRule]) {
         let token = UUID()
         matchGeneration = token
-        pendingMatch = (token, lines, thai, custom, rules)
+        pendingMatch = (token, lines, custom, rules)
         matching = true
         guard matchWorker == nil else { return }
         matchWorker = Task {
@@ -466,7 +460,6 @@ struct ImageWorkspace: View {
             open(url)
             return true
         } isTargeted: { targeted = $0 }
-        .onChange(of: session.original) { session.reviewed = false }
         .sheet(isPresented: $showingAreasTable) {
             RedactionAreasTableView(session: session)
         }
@@ -544,10 +537,14 @@ struct ImageWorkspace: View {
             }
             HStack {
                 if session.busy || session.matching || session.loading || session.exporting { ProgressView().controlSize(.small) }
-                if session.loading { Text("Loading image…").font(.caption).foregroundStyle(.secondary) }
-                if session.exporting { Text("Preparing PNG…").font(.caption).foregroundStyle(.secondary) }
-                OCRTimingView(session: session).font(.caption).foregroundStyle(.secondary)
-                    .help("Time from OCR request to recognition completion, including queue and setup. Excludes masking and preview rendering. Cached results retain the last measured OCR time.")
+                if session.loading {
+                    Text("Loading image…").font(.caption).foregroundStyle(.secondary)
+                } else if session.exporting {
+                    Text("Preparing PNG…").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    OCRTimingView(session: session).font(.caption).foregroundStyle(.secondary)
+                        .help("Time from OCR request to recognition completion, including queue and setup. Excludes masking and preview rendering. Cached results retain the last measured OCR time.")
+                }
                 Spacer(minLength: 0)
                 Button("Rescan", systemImage: "arrow.clockwise") { session.scan(custom, rules, forceOCR: true) }
                     .disabled(session.image == nil || session.busy || session.loading)

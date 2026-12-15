@@ -113,6 +113,10 @@ actor ImageIOService {
 }
 
 enum ImageRedaction {
+    private static let tokenPattern = try! NSRegularExpression(pattern: #"\S+"#)
+    private static let blackColor = CGColor(gray: 0, alpha: 1)
+    private static let whiteColor = CGColor(gray: 1, alpha: 1)
+
     static func decode(_ data: Data) -> CGImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [String: Any],
@@ -124,17 +128,15 @@ enum ImageRedaction {
         return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 
-    static func scan(_ image: CGImage, custom: String, rules: [RegexRule]) throws -> ([RedactionBox], Bool) {
-        let (lines, thai) = try recognize(image)
-        return (lines.flatMap { $0.detected(custom: custom, rules: rules) }, thai)
+    static func scan(_ image: CGImage, custom: String, rules: [RegexRule]) throws -> [RedactionBox] {
+        try recognize(image).flatMap { $0.detected(custom: custom, rules: rules) }
     }
 
-    static func recognize(_ image: CGImage) throws -> ([OCRLine], Bool) {
-        let (request, thai) = try makeRequest()
-        return try perform(image, request: request, thai: thai)
+    static func recognize(_ image: CGImage) throws -> [OCRLine] {
+        try perform(image, request: try makeRequest())
     }
 
-    static func makeRequest() throws -> (VNRecognizeTextRequest, Bool) {
+    static func makeRequest() throws -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
@@ -142,27 +144,24 @@ enum ImageRedaction {
         // Let Vision choose the model for mixed Thai/English screenshots.
         request.automaticallyDetectsLanguage = true
         let languages = try request.supportedRecognitionLanguages()
-        let thai = languages.first { $0.hasPrefix("th-") }
         request.recognitionLanguages = ["en-US"]
-        if let thai { request.recognitionLanguages.append(thai) }
-        return (request, thai != nil)
+        if let thai = languages.first(where: { $0.hasPrefix("th-") }) { request.recognitionLanguages.append(thai) }
+        return request
     }
 
-    static func perform(_ image: CGImage, request: VNRecognizeTextRequest, thai: Bool) throws -> ([OCRLine], Bool) {
+    static func perform(_ image: CGImage, request: VNRecognizeTextRequest) throws -> [OCRLine] {
         try VNImageRequestHandler(cgImage: image).perform([request])
-        let lines = (request.results ?? []).compactMap { observation -> OCRLine? in
+        return (request.results ?? []).compactMap { observation -> OCRLine? in
             guard let candidate = observation.topCandidates(1).first else { return nil }
             let line = candidate.string
             // Accurate Vision provides word-level bounds, including punctuation.
             // Store value geometry once so custom-rule edits reuse the OCR cache.
-            let tokenPattern = try! NSRegularExpression(pattern: #"\S+"#)
             let tokens = tokenPattern.matches(in: line, range: NSRange(line.startIndex..., in: line)).compactMap { match -> OCRWord? in
                 guard let range = Range(match.range, in: line) else { return nil }
                 return OCRWord(range: match.range, bounds: (try? candidate.boundingBox(for: range))?.boundingBox)
             }
             return OCRLine(text: line, bounds: observation.boundingBox, words: tokens)
         }
-        return (lines, thai)
     }
 
     static func render(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool = false) -> CGImage? {
@@ -175,9 +174,8 @@ enum ImageRedaction {
         ctx.fill(frame)
         ctx.draw(image, in: frame)
         ctx.setShouldAntialias(false)
-        ctx.setFillColor(gray: 0, alpha: 1)
         for (index, box) in boxes.enumerated() where box.enabled {
-            ctx.setFillColor(placeholders ? MaskColors.cgColor(at: index) : CGColor(gray: 0, alpha: 1))
+            ctx.setFillColor(placeholders ? MaskColors.cgColor(at: index) : blackColor)
             let r = box.rect
             ctx.fill(CGRect(x: r.minX * frame.width, y: (1 - r.maxY) * frame.height,
                             width: r.width * frame.width, height: r.height * frame.height).integral)
@@ -197,7 +195,7 @@ enum ImageRedaction {
                     let font = CTFontCreateWithName("Menlo-Bold" as CFString, size, nil)
                     let attrs: [NSAttributedString.Key: Any] = [
                         NSAttributedString.Key(kCTFontAttributeName as String): font,
-                        NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)]
+                        NSAttributedString.Key(kCTForegroundColorAttributeName as String): whiteColor]
                     return CTLineCreateWithAttributedString(NSAttributedString(string: label, attributes: attrs))
                 }
                 let initialSize = min(24, available.height)

@@ -48,12 +48,10 @@ import UniformTypeIdentifiers
     }
 }
 
-@Test @MainActor func imageHistoryRestoresMasksAndInvalidatesReview() {
+@Test @MainActor func imageHistoryRestoresMasks() {
     let session = ImageSession()
     session.boxes = [.init(label: "Manual", rect: CGRect(x: 0, y: 0, width: 0.5, height: 0.5))]
-    session.reviewed = true
     session.boxes[0].enabled = false
-    #expect(!session.reviewed)
     session.undo()
     #expect(session.boxes[0].enabled)
     session.redo()
@@ -188,14 +186,14 @@ import UniformTypeIdentifiers
 @Test @MainActor func OCRMatchingKeepsNewestRulesAndClearRejectsPendingResults() async throws {
     let session = ImageSession()
     let lines = [OCRLine(text: "Customer", bounds: CGRect(x: 0, y: 0.5, width: 0.5, height: 0.1))]
-    session.applyOCR(lines, thai: true, custom: "Customer", rules: [])
-    session.applyOCR(lines, thai: true, custom: "", rules: [])
+    session.applyOCR(lines, custom: "Customer", rules: [])
+    session.applyOCR(lines, custom: "", rules: [])
     for _ in 0..<200 {
         if !session.matching { break }
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(!session.matching && session.boxes.isEmpty)
-    session.applyOCR(lines, thai: true, custom: "Customer", rules: [])
+    session.applyOCR(lines, custom: "Customer", rules: [])
     session.clear()
     try await Task.sleep(for: .milliseconds(100))
     #expect(session.boxes.isEmpty && !session.matching)

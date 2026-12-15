@@ -47,6 +47,20 @@ enum Masker {
         ("NUMBER", #"(?<![\w])\d(?:[ -]?\d){8,18}(?![\w])"#)
     ]
 
+    private static let compiledRules: [(String, NSRegularExpression)] = rules.compactMap { kind, pattern in
+        (try? NSRegularExpression(pattern: pattern)).map { (kind, $0) }
+    }
+
+    private static func countOccurrences(of needle: String, in haystack: String) -> Int {
+        var count = 0
+        var start = haystack.startIndex
+        while let range = haystack.range(of: needle, range: start..<haystack.endIndex) {
+            count += 1
+            start = range.upperBound
+        }
+        return count
+    }
+
     static func mask(_ input: String, custom: String, automatic: Bool = true,
                      excluded: Set<String> = [], regexRules: [RegexRule] = []) -> MaskResult {
         var text = input
@@ -87,16 +101,11 @@ enum Masker {
             if left.count == right.count { return left < right }
             return left.count > right.count
         }
-        for value in customValues {
-            let regex = try! NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: value))
-            for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
-                guard let range = Range(match.range, in: text) else { continue }
-                text.replaceSubrange(range, with: placeholder(value, kind: "CUSTOM"))
-            }
+        for value in customValues where text.contains(value) {
+            text = text.replacingOccurrences(of: value, with: placeholder(value, kind: "CUSTOM"))
         }
         if automatic {
-            for (kind, pattern) in rules {
-                guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            for (kind, regex) in compiledRules {
                 for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
                     guard let range = Range(match.range, in: text) else { continue }
                     let value = String(text[range])
@@ -109,7 +118,7 @@ enum Masker {
         var visible: [MaskReplacement] = []
         var visibleCounts: [String: Int] = [:]
         for entry in pending {
-            let occurrences = text.components(separatedBy: entry.sentinel).count - 1
+            let occurrences = countOccurrences(of: entry.sentinel, in: text)
             guard occurrences > 0 else { continue }
             let isMasked = !excluded.contains(entry.kind + ":" + entry.original)
             visible.append(MaskReplacement(original: entry.original, replacement: entry.label,

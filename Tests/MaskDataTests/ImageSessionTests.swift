@@ -4,17 +4,17 @@ import Foundation
 @testable import MaskData
 
 private actor ControlledRecognition {
-    private var requests: [Int: CheckedContinuation<([OCRLine], Bool), any Error>] = [:]
+    private var requests: [Int: CheckedContinuation<[OCRLine], any Error>] = [:]
 
-    func recognize(_ image: CGImage) async throws -> ([OCRLine], Bool) {
+    func recognize(_ image: CGImage) async throws -> [OCRLine] {
         try await withCheckedThrowingContinuation { requests[image.width] = $0 }
     }
 
     func pending(_ width: Int) -> Bool { requests[width] != nil }
 
     func finish(_ width: Int, email: String) {
-        requests.removeValue(forKey: width)?.resume(returning: ([OCRLine(text: email,
-            bounds: CGRect(x: 0.1, y: 0.3, width: 0.6, height: 0.2))], true))
+        requests.removeValue(forKey: width)?.resume(returning: [OCRLine(text: email,
+            bounds: CGRect(x: 0.1, y: 0.3, width: 0.6, height: 0.2))])
     }
 
     func fail(_ width: Int) {
@@ -119,7 +119,7 @@ private actor ControlledEncoding {
 
 @MainActor @Test func newestLoadWinsWhenDecodingCompletesOutOfOrder() async {
     let gate = ControlledDecode()
-    let session = ImageSession(recognize: { _ in ([], true) }, decode: { await gate.decode($0) })
+    let session = ImageSession(recognize: { _ in [] }, decode: { await gate.decode($0) })
     session.load(Data([1]), custom: "", rules: [])
     #expect(await eventually { await gate.pending(1) })
     session.load(Data([2]), custom: "", rules: [])
@@ -133,7 +133,7 @@ private actor ControlledEncoding {
 
 @MainActor @Test func clearCancelsPendingDecodeWithoutRestoringTheImage() async {
     let gate = ControlledDecode()
-    let session = ImageSession(recognize: { _ in ([], true) }, decode: { await gate.decode($0) })
+    let session = ImageSession(recognize: { _ in [] }, decode: { await gate.decode($0) })
     session.load(Data([1]), custom: "", rules: [])
     #expect(await eventually { await gate.pending(1) })
     session.clear()
