@@ -1,6 +1,6 @@
 import Foundation
 
-struct MaskReplacement: Identifiable {
+struct MaskReplacement: Identifiable, Sendable {
     let original: String
     let replacement: String
     let kind: String
@@ -9,12 +9,12 @@ struct MaskReplacement: Identifiable {
     var id: String { kind + ":" + original }
 }
 
-struct MaskTextSegment {
+struct MaskTextSegment: Sendable {
     let text: String
     let replacementID: String?
 }
 
-struct MaskResult {
+struct MaskResult: Sendable {
     let text: String
     let counts: [String: Int]
     let replacements: [MaskReplacement]

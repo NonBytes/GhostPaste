@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2 — 2026-12-15 (Pre-release)
+
+- Restore a single large image canvas with Show original and move the mode selector into the app header.
+- Match image placeholder colors to the corresponding redaction cards.
+- Add a redaction-area table with per-row, selected-row and bulk masking controls.
+- Prepare and retain the Accurate OCR request between images. Cold-start latency may still occur.
+- Compute Text masking off the main thread, retain results and discard outdated calculations.
+- Serialize image-preview rendering and reuse table color/index lookups to reduce repeated UI work.
+- Intermittent freezes remain under evaluation with real workloads. Synthetic Text data with 200 values passed a GUI table open/close check.
+
 ## 0.3.1 — 2026-12-15 (Pre-release)
 
 - Add opaque placeholder overlays using the same renderer for preview and PNG export.

@@ -124,3 +124,42 @@ import UniformTypeIdentifiers
     try await Task.sleep(for: .milliseconds(100))
     #expect(session.renderedPreview == nil && session.image == nil)
 }
+
+@Test func placeholderFillsMatchCardColorsAndKeepDisabledIndices() throws {
+    let context = try #require(CGContext(data: nil, width: 100, height: 80, bitsPerComponent: 8,
+        bytesPerRow: 400, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let image = try #require(context.makeImage())
+    let boxes = [
+        RedactionBox(label: "EMAIL", rect: CGRect(x: 0, y: 0, width: 1, height: 0.5), enabled: false),
+        RedactionBox(label: "PHONE", rect: CGRect(x: 0, y: 0.5, width: 1, height: 0.5))
+    ]
+    let png = try #require(ImageRedaction.png(image, boxes: boxes, placeholders: true))
+    let rendered = try #require(ImageRedaction.decode(png))
+    context.draw(rendered, in: CGRect(x: 0, y: 0, width: 100, height: 80))
+    let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    let offset = 400*41 + 4
+    // Purple is the second card, even though the first card is unmasked.
+    #expect(abs(Int(bytes[offset])-122) <= 2)
+    #expect(abs(Int(bytes[offset+1])-64) <= 2)
+    #expect(abs(Int(bytes[offset+2])-184) <= 2)
+    #expect(bytes[offset+3] == 255)
+}
+
+@Test @MainActor func areaTableBulkToggleIsOneUndoAndHandlesRepeatedText() {
+    let session = ImageSession()
+    session.boxes = [
+        .init(label: "EMAIL", rect: CGRect(x: 0, y: 0, width: 0.2, height: 0.2), originalText: "same@example.com"),
+        .init(label: "EMAIL", rect: CGRect(x: 0, y: 0.4, width: 0.2, height: 0.2), originalText: "same@example.com"),
+        .init(label: "Manual", rect: CGRect(x: 0.5, y: 0.4, width: 0.2, height: 0.2))
+    ]
+    let first = session.boxes[0].id
+    session.setMask(ids: [first], enabled: false)
+    #expect(!session.boxes[0].enabled && session.boxes[1].enabled)
+    session.setMask(enabled: false)
+    #expect(session.boxes.allSatisfy { !$0.enabled })
+    session.undo()
+    #expect(!session.boxes[0].enabled && session.boxes[1].enabled && session.boxes[2].enabled)
+    session.redo()
+    #expect(session.boxes.allSatisfy { !$0.enabled })
+}

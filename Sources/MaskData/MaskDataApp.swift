@@ -14,6 +14,7 @@ struct RedactLensApp: App {
         WindowGroup("RedactLens") {
             ContentView()
                 .preferredColorScheme(.light)
+                .task { await OCRService.shared.prepare() }
         }
         .defaultSize(width: 1380, height: 840)
         .commands {
@@ -43,24 +44,26 @@ struct ContentView: View {
     @State private var copied = false
     @State private var clipboardChange: Int?
     @State private var excluded: Set<String> = []
-    private var result: MaskResult { Masker.mask(source, custom: custom, automatic: automatic, excluded: excluded, regexRules: regexRules) }
+    @State private var masking = TextMaskSession()
+    private var result: MaskResult { masking.result }
+    private var maskInput: TextMaskInput {
+        .init(source: source, custom: custom, automatic: automatic, excluded: excluded, rules: regexRules)
+    }
 
     @State private var imageMode = false
     @State private var session = ImageSession()
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Mode", selection: $imageMode) {
-                Label("Text", systemImage: "text.alignleft").tag(false)
-                Label("Image", systemImage: "photo").tag(true)
-            }.labelsHidden().pickerStyle(.segmented).frame(width: 240).padding(.top, 10)
             if imageMode {
-                ImageWorkspace(session: session, custom: custom, rules: regexRules,
+                ImageWorkspace(session: session, imageMode: $imageMode, custom: custom, rules: regexRules,
                                words: openWordsWindow, regex: openRegexWindow)
             } else {
                 textWorkspace
             }
         }.background(Theme.background)
+        .onAppear { masking.update(maskInput) }
+        .onChange(of: maskInput) { masking.update(maskInput) }
         .onChange(of: custom) { session.scan(custom, regexRules) }
         .onChange(of: regexRules) { session.scan(custom, regexRules) }
     }
@@ -68,17 +71,8 @@ struct ContentView: View {
     private var textWorkspace: some View {
         HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 12) {
-                Image(nsImage: Brand.icon)
-                    .resizable().interpolation(.high)
-                    .frame(width: 48, height: 48)
-                    .accessibilityLabel("RedactLens")
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("RedactLens").font(.title.bold())
-                    Text("Prepare text before sending it to AI").foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
+            WorkspaceHeader(imageMode: $imageMode)
+
 
             HStack(spacing: 0) {
                 summary("Original text", value: "\(source.count) characters")
@@ -108,7 +102,7 @@ struct ContentView: View {
                     HStack {
                         Text("Text for AI").font(.headline)
                         Spacer()
-                        Text(editedOutput == nil ? "\(result.counts.values.reduce(0, +)) masked" : "Edited")
+                        Text(masking.processing ? "Updating…" : (editedOutput == nil ? "\(result.counts.values.reduce(0, +)) masked" : "Edited"))
                             .font(.caption.weight(.semibold)).foregroundStyle(Theme.blue)
                             .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(Theme.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
@@ -116,6 +110,7 @@ struct ContentView: View {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                         }
                         .buttonStyle(ActionButtonStyle())
+                        .disabled(!masking.isCurrent(maskInput))
                         .help("Expand and edit text")
                         .accessibilityLabel("Expand and edit text")
                     }.frame(height: 36)
@@ -183,7 +178,7 @@ struct ContentView: View {
                     copied = true
                 }
                 .buttonStyle(ActionButtonStyle(primary: true))
-                .disabled(source.isEmpty)
+                .disabled(source.isEmpty || !masking.isCurrent(maskInput))
                 }
             }
         }
@@ -515,19 +510,24 @@ enum MaskColors {
     // Dark enough to read on white; assignment includes unmasked cards so
     // switching a value off does not change the colors of the other items.
     static func color(at index: Int) -> Color {
-        let palette: [Color] = [
-            Color(red: 0.12, green: 0.37, blue: 0.78),
-            Color(red: 0.48, green: 0.25, blue: 0.72),
-            Color(red: 0.02, green: 0.47, blue: 0.39),
-            Color(red: 0.70, green: 0.27, blue: 0.08),
-            Color(red: 0.70, green: 0.18, blue: 0.39),
-            Color(red: 0.13, green: 0.43, blue: 0.57),
-            Color(red: 0.42, green: 0.43, blue: 0.10),
-            Color(red: 0.62, green: 0.23, blue: 0.22)
+        Color(cgColor: cgColor(at: index))
+    }
+
+    static func cgColor(at index: Int) -> CGColor {
+        let palette: [CGColor] = [
+            CGColor(srgbRed: 0.12, green: 0.37, blue: 0.78, alpha: 1),
+            CGColor(srgbRed: 0.48, green: 0.25, blue: 0.72, alpha: 1),
+            CGColor(srgbRed: 0.02, green: 0.47, blue: 0.39, alpha: 1),
+            CGColor(srgbRed: 0.70, green: 0.27, blue: 0.08, alpha: 1),
+            CGColor(srgbRed: 0.70, green: 0.18, blue: 0.39, alpha: 1),
+            CGColor(srgbRed: 0.13, green: 0.43, blue: 0.57, alpha: 1),
+            CGColor(srgbRed: 0.42, green: 0.43, blue: 0.10, alpha: 1),
+            CGColor(srgbRed: 0.62, green: 0.23, blue: 0.22, alpha: 1)
         ]
         if index < palette.count { return palette[index] }
-        return Color(hue: (Double(index) * 0.61803398875).truncatingRemainder(dividingBy: 1),
-                     saturation: 0.72, brightness: 0.58)
+        return NSColor(calibratedHue: (Double(index) * 0.61803398875).truncatingRemainder(dividingBy: 1),
+                       saturation: 0.72, brightness: 0.58, alpha: 1)
+            .usingColorSpace(.sRGB)!.cgColor
     }
 }
 
@@ -537,5 +537,39 @@ enum Brand {
             .appendingPathComponent("Assets/RedactLens.png")
         let url = Bundle.main.url(forResource: "RedactLens", withExtension: "png") ?? local
         return NSImage(contentsOf: url) ?? NSImage(systemSymbolName: "shield.fill", accessibilityDescription: "RedactLens")!
+    }
+}
+
+
+struct WorkspaceHeader: View {
+    @Binding var imageMode: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(nsImage: Brand.icon).resizable().interpolation(.high)
+                .frame(width: 48, height: 48).accessibilityLabel("RedactLens")
+            VStack(alignment: .leading, spacing: 3) {
+                Text("RedactLens").font(.title.bold())
+                Text(imageMode ? "Prepare screenshots before sending them to AI" : "Prepare text before sending it to AI")
+                    .foregroundStyle(.secondary).font(.callout)
+            }
+            Spacer(minLength: 12)
+            HStack(spacing: 4) {
+                modeButton("Text", symbol: "text.alignleft", image: false)
+                modeButton("Image", symbol: "photo", image: true)
+            }.padding(4).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border.opacity(0.7)))
+        }
+    }
+
+    private func modeButton(_ title: String, symbol: String, image: Bool) -> some View {
+        Button { imageMode = image } label: {
+            Label(title, systemImage: symbol).font(.system(size: 13, weight: .semibold))
+                .frame(width: 94, height: 32)
+                .foregroundStyle(imageMode == image ? .white : Theme.blue)
+                .background(imageMode == image ? Theme.blue : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+        }.buttonStyle(.plain)
+            .accessibilityAddTraits(imageMode == image ? .isSelected : [])
     }
 }

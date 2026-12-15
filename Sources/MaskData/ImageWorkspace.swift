@@ -7,27 +7,32 @@ import UniformTypeIdentifiers
     var renderedPreview: CGImage?
     private var previewGeneration = UUID()
     private var previewTask: Task<Void, Never>?
+    @ObservationIgnored private var previewRendering = false
     private var ocrCache: [OCRLine]?
     private var cachedThai = false
     private var latestCustom = ""
     private var latestRules: [RegexRule] = []
 
     private func refreshPreview() {
-        previewTask?.cancel()
         let token = UUID()
         previewGeneration = token
-        guard let image else { renderedPreview = nil; return }
+        guard let image else { previewTask?.cancel(); renderedPreview = nil; return }
+        guard !previewRendering else { return }
+        previewTask?.cancel()
         let boxes = boxes, labels = placeholders
         guard boxes.contains(where: { $0.enabled }) else { renderedPreview = image; return }
         previewTask = Task {
             // Coalesce slider edits while leaving drawing and scrolling responsive.
             try? await Task.sleep(for: .milliseconds(60))
             guard !Task.isCancelled else { return }
+            previewRendering = true
             let output = await Task.detached(priority: .userInitiated) {
                 guard let data = ImageRedaction.png(image, boxes: boxes, placeholders: labels) else { return image }
                 return ImageRedaction.decode(data) ?? image
             }.value
-            guard previewGeneration == token, !Task.isCancelled else { return }
+            previewRendering = false
+            guard previewGeneration == token else { refreshPreview(); return }
+            guard !Task.isCancelled else { return }
             renderedPreview = output
         }
     }
@@ -145,7 +150,9 @@ import UniformTypeIdentifiers
         let mode = ocrMode
         measuredOCRMode = mode
         let work = Task.detached(priority: .userInitiated) {
-            let result = Result { try ImageRedaction.recognize(image, mode: mode) }
+            let result: Result<([OCRLine], Bool), Error>
+            do { result = .success(try await OCRService.shared.recognize(image, mode: mode)) }
+            catch { result = .failure(error) }
             return (result, ProcessInfo.processInfo.systemUptime - started)
         }
         Task {
@@ -170,6 +177,14 @@ import UniformTypeIdentifiers
         let found = lines.compactMap { RedactionBox.detected($0.text, bounds: $0.bounds, custom: custom, rules: rules) }
         boxes = found + boxes.filter { $0.label == "Manual" }
         message = "\(found.count) matching regions. " + (thai ? "English + Thai OCR." : "Thai OCR unavailable. Check Thai text manually.")
+    }
+
+    func setMask(ids: Set<UUID>? = nil, enabled: Bool) {
+        var updated = boxes
+        for index in updated.indices where ids == nil || ids!.contains(updated[index].id) {
+            updated[index].enabled = enabled
+        }
+        if updated != boxes { boxes = updated }
     }
 
     func export(copy: Bool) {
@@ -203,6 +218,7 @@ import UniformTypeIdentifiers
 
 struct ImageWorkspace: View {
     @Bindable var session: ImageSession
+    @Binding var imageMode: Bool
     let custom: String
     let rules: [RegexRule]
     let words: () -> Void
@@ -210,92 +226,13 @@ struct ImageWorkspace: View {
     @GestureState private var draft: CGRect?
     @State private var targeted = false
     @State private var selected: UUID?
-    @State private var expandedWindow: NSWindow?
-    var expanded = false
-
-    var body: some View {
-        Group {
-            if expanded { expandedEditor }
-            else { workspace }
-        }
-    }
-
-    private func openExpanded() {
-        if let expandedWindow {
-            expandedWindow.makeKeyAndOrderFront(nil)
-            return
-        }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1300, height: 850),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                              backing: .buffered, defer: false)
-        window.title = "RedactLens — Image editor"
-        window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 960, height: 640)
-        window.contentView = NSHostingView(rootView:
-            ImageWorkspace(session: session, custom: custom, rules: rules, words: words, regex: regex, expanded: true)
-                .preferredColorScheme(.light))
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        expandedWindow = window
-    }
-
-    private var expandedEditor: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Label("Image editor", systemImage: "rectangle.dashed").font(.title2.bold())
-                Spacer()
-                OCRTimingView(session: session).font(.callout).foregroundStyle(.secondary)
-                Text("Left drag to mask • Right drag to pan").foregroundStyle(.secondary)
-                Button("Undo") { session.undo() }.disabled(!session.canUndo || session.busy).keyboardShortcut("z")
-                Button("Redo") { session.redo() }.disabled(!session.canRedo || session.busy)
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
-            }
-            HStack(spacing: 16) {
-                VStack(spacing: 12) {
-                    HStack {
-                        Text("Zoom").font(.headline)
-                        Slider(value: $session.zoom, in: 1...5).frame(width: 180).accessibilityLabel("Zoom")
-                        Text("\(Int(session.zoom*100))%").monospacedDigit().frame(width: 50)
-                        Button("Fit") { session.zoom = 1 }
-                        Spacer()
-                        Toggle("Placeholders", isOn: $session.placeholders).toggleStyle(.switch)
-                    }
-                    GeometryReader { proxy in
-                        if let image = session.image { canvas(image, proxy.size) }
-                        else {
-                            ContentUnavailableView("No image", systemImage: "photo",
-                                description: Text("Open or paste an image in the main window."))
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                    }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
-                }
-                sidebar.frame(width: 310)
-            }
-            HStack {
-                Label("Edits are shared with the main window.", systemImage: "checkmark.circle")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Export PNG") { session.export(copy: false) }.disabled(!ready)
-                Button("Copy for AI") { session.export(copy: true) }
-                    .buttonStyle(ActionButtonStyle(primary: true)).disabled(!ready)
-            }
-        }.buttonStyle(ActionButtonStyle()).padding(24).frame(minWidth: 920, minHeight: 600)
-            .background(Theme.background).tint(Theme.blue)
-    }
+    @State private var showingAreasTable = false
+    var body: some View { workspace }
 
     private var workspace: some View {
         HStack(alignment: .top, spacing: 20) {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 12) {
-                    Image(nsImage: Brand.icon).resizable().interpolation(.high)
-                        .frame(width: 48, height: 48).accessibilityLabel("RedactLens")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("RedactLens").font(.title.bold())
-                        Text("Prepare screenshots before sending them to AI").foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
+                WorkspaceHeader(imageMode: $imageMode)
                 HStack(spacing: 0) {
                     summary("Original image", session.image.map { "\($0.width) × \($0.height) pixels" } ?? "No image")
                     Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
@@ -308,55 +245,37 @@ struct ImageWorkspace: View {
                 }.padding(.vertical, 16).foregroundStyle(.white)
                     .background(Theme.blue, in: RoundedRectangle(cornerRadius: 12))
 
-                HStack(alignment: .top, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Original image").font(.headline)
-                            Spacer()
-                            Button("Open", systemImage: "folder") {
-                                let panel = NSOpenPanel()
-                                panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
-                                if panel.runModal() == .OK, let url = panel.url { open(url) }
-                            }.keyboardShortcut("o")
-                            Button("Paste", systemImage: "doc.on.clipboard") {
-                                let pb = NSPasteboard.general
-                                session.load(pb.data(forType: .png) ?? pb.data(forType: .tiff), custom: custom, rules: rules)
-                            }.keyboardShortcut("v")
-                        }.frame(height: 36)
-                        GeometryReader { _ in
-                            if let image = session.image {
-                                Image(decorative: image, scale: 1).resizable().scaledToFit()
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            } else {
-                                ContentUnavailableView("Drop a screenshot here", systemImage: "photo.on.rectangle",
-                                    description: Text("Paste with ⌘V or open an image."))
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                        }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Image for AI").font(.headline)
-                            Spacer()
-                            Button { openExpanded() } label: {
-                                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            }.help("Expand image editor").accessibilityLabel("Expand image editor")
-                                .disabled(session.image == nil)
-                            Text("\(session.boxes.filter { $0.enabled }.count) masked")
-                                .font(.caption.weight(.semibold)).foregroundStyle(Theme.blue)
-                                .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(Theme.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
-                        }.frame(height: 36)
-                        GeometryReader { proxy in
-                            if let image = session.image { canvas(image, proxy.size) }
-                            else {
-                                Text("Masked image will appear here").foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                        }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
-                    }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(session.original ? "Original image" : "Image for AI").font(.headline)
+                        Spacer()
+                        Button {
+                            session.original.toggle()
+                        } label: {
+                            Label(session.original ? "Back to masked" : "Show original",
+                                  systemImage: session.original ? "eye.slash" : "eye")
+                        }.buttonStyle(ActionButtonStyle(selected: session.original))
+                            .help(session.original ? "Return to the masked image" : "Preview the original image")
+                            .disabled(session.image == nil)
+                        Button("Open", systemImage: "folder") {
+                            let panel = NSOpenPanel()
+                            panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
+                            if panel.runModal() == .OK, let url = panel.url { open(url) }
+                        }.keyboardShortcut("o")
+                        Button("Paste", systemImage: "doc.on.clipboard") {
+                            let pb = NSPasteboard.general
+                            session.load(pb.data(forType: .png) ?? pb.data(forType: .tiff), custom: custom, rules: rules)
+                        }.keyboardShortcut("v")
+                    }.frame(height: 36)
+                    GeometryReader { proxy in
+                        if let image = session.image { canvas(image, proxy.size) }
+                        else {
+                            ContentUnavailableView("Drop a screenshot here", systemImage: "photo.on.rectangle",
+                                description: Text("Paste with ⌘V or open an image."))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }.padding(12).background(targeted ? Theme.blue.opacity(0.1) : .white, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
                 }.frame(maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -400,6 +319,9 @@ struct ImageWorkspace: View {
             return true
         } isTargeted: { targeted = $0 }
         .onChange(of: session.original) { session.reviewed = false }
+        .sheet(isPresented: $showingAreasTable) {
+            RedactionAreasTableView(session: session)
+        }
     }
 
     private func summary(_ title: String, _ value: String) -> some View {
@@ -432,9 +354,13 @@ struct ImageWorkspace: View {
                         .padding(7).background(Theme.blue.opacity(0.1), in: Capsule())
                         .help(session.boxes.allSatisfy { $0.enabled } ? "Unmask all areas" : "Mask all areas")
                 }
-                Text("\(session.boxes.count)").font(.caption.bold()).foregroundStyle(Theme.blue)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(Theme.blue.opacity(0.1), in: Capsule())
+                Button { showingAreasTable = true } label: {
+                    Text("\(session.boxes.count)").font(.caption.bold()).foregroundStyle(Theme.blue)
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(Theme.blue.opacity(0.1), in: Capsule())
+                }.buttonStyle(.plain).disabled(session.boxes.isEmpty)
+                    .help("Open redaction areas as a table")
+                    .accessibilityLabel("Open redaction areas as a table")
             }
             Text("Toggle masking per area. Preview and copied image follow your choices.")
                 .font(.caption).foregroundStyle(.secondary)

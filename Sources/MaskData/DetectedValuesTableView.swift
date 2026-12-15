@@ -17,7 +17,8 @@ struct DetectedValuesTableView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let colors = colorByID
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Detected values").font(.title2.bold())
@@ -44,7 +45,7 @@ struct DetectedValuesTableView: View {
             }
             Table(replacements, selection: $selection) {
                 TableColumn("Type") { entry in
-                    let color = colorByID[entry.id] ?? Theme.blue
+                    let color = colors[entry.id] ?? Theme.blue
                     Text(entry.kind)
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(color)

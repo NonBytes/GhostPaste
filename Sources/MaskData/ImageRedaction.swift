@@ -51,6 +51,11 @@ enum ImageRedaction {
     }
 
     static func recognize(_ image: CGImage, mode: OCRMode = .accurate) throws -> ([OCRLine], Bool) {
+        let (request, thai) = try makeRequest(mode: mode)
+        return try perform(image, request: request, thai: thai)
+    }
+
+    static func makeRequest(mode: OCRMode) throws -> (VNRecognizeTextRequest, Bool) {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = mode == .fast ? .fast : .accurate
         request.usesLanguageCorrection = false
@@ -58,12 +63,16 @@ enum ImageRedaction {
         let thai = mode == .accurate ? languages.first { $0.hasPrefix("th-") } : nil
         request.recognitionLanguages = ["en-US"]
         if let thai { request.recognitionLanguages.append(thai) }
+        return (request, thai != nil)
+    }
+
+    static func perform(_ image: CGImage, request: VNRecognizeTextRequest, thai: Bool) throws -> ([OCRLine], Bool) {
         try VNImageRequestHandler(cgImage: image).perform([request])
         let lines = (request.results ?? []).compactMap { observation -> OCRLine? in
             guard let line = observation.topCandidates(1).first?.string else { return nil }
             return OCRLine(text: line, bounds: observation.boundingBox)
         }
-        return (lines, thai != nil)
+        return (lines, thai)
     }
 
     static func png(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool = false) -> Data? {
@@ -77,7 +86,8 @@ enum ImageRedaction {
         ctx.draw(image, in: frame)
         ctx.setShouldAntialias(false)
         ctx.setFillColor(gray: 0, alpha: 1)
-        for box in boxes where box.enabled {
+        for (index, box) in boxes.enumerated() where box.enabled {
+            ctx.setFillColor(placeholders ? MaskColors.cgColor(at: index) : CGColor(gray: 0, alpha: 1))
             let r = box.rect
             ctx.fill(CGRect(x: r.minX * frame.width, y: (1 - r.maxY) * frame.height,
                             width: r.width * frame.width, height: r.height * frame.height).integral)
