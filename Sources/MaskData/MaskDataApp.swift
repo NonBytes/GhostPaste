@@ -54,9 +54,11 @@ final class MenuActions {
 
 @main
 struct RedactLensApp: App {
+    @State private var updater = UpdateChecker()
+
     var body: some Scene {
         WindowGroup("RedactLens") {
-            AppRootView()
+            AppRootView(updater: updater)
                 .preferredColorScheme(.light)
         }
         .defaultSize(width: 1380, height: 840)
@@ -70,6 +72,12 @@ struct RedactLensApp: App {
                     ], range: NSRange(location: 0, length: credits.length))
                     NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
                 }
+            }
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    Task { await updater.checkInteractively() }
+                }
+                .disabled(updater.checking)
             }
             CommandMenu("Actions") {
                 Button("Paste from Clipboard") { MenuActions.shared.textActions?.paste() }
@@ -113,11 +121,12 @@ struct RedactLensApp: App {
 // first-use ANE/CoreML compile costs ~25s (see HANDOFF.md); show a splash
 // instead of a frozen window while OCRService.prepare() pays that cost once.
 struct AppRootView: View {
+    let updater: UpdateChecker
     @State private var ready = false
 
     var body: some View {
         ZStack {
-            ContentView()
+            ContentView(updater: updater)
                 .opacity(ready ? 1 : 0)
             if !ready {
                 SplashView()
@@ -126,6 +135,7 @@ struct AppRootView: View {
         .task {
             await OCRService.shared.prepare()
             withAnimation(.easeOut(duration: 0.25)) { ready = true }
+            await updater.checkInBackground()
         }
     }
 }
@@ -147,6 +157,7 @@ struct SplashView: View {
 }
 
 struct ContentView: View {
+    let updater: UpdateChecker
     @State private var source = ""
     @State private var custom = ""
     @State private var wordsWindow: NSWindow?
@@ -172,6 +183,25 @@ struct ContentView: View {
     var body: some View {
         MenuActions.shared.sharedActions = SharedActions(manageWords: openWordsWindow, regexRules: openRegexWindow)
         return VStack(spacing: 0) {
+            if let update = updater.availableUpdate, !updater.dismissed {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundStyle(Theme.blue)
+                    Text("RedactLens \(update.version) is available")
+                        .font(.callout.weight(.medium))
+                    Link("Download on GitHub", destination: update.url)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Theme.blue)
+                    Spacer()
+                    Button { updater.dismissed = true } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss update notification")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Theme.blue.opacity(0.08))
+                .overlay(Rectangle().frame(height: 1).foregroundStyle(Theme.border), alignment: .bottom)
+            }
             if imageMode {
                 ImageWorkspace(session: session, imageMode: $imageMode, detectNames: $detectNames,
                                custom: custom, rules: regexRules,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2 — 2026-12-16
+
+- Check GitHub Releases for newer versions on launch (silently) and via **RedactLens → Check for Updates…**, with a dismissible update banner and centered dialog linking directly to the latest GitHub Release.
+
 ## 0.5.1 — 2026-12-16
 
 - Add right-click **Add to custom mask** on selected text in both **Original text** and **Text for AI** (keeping color highlights intact).

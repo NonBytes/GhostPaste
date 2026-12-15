@@ -73,3 +73,18 @@ import Foundation
     session.clear()
     #expect(!session.hasQueue && session.queue.isEmpty && session.queueIndex == 0)
 }
+
+@MainActor @Test func updateCheckerDetectsNewerGitHubReleasesOnly() {
+    #expect(UpdateChecker.isNewer("v0.5.2", than: "0.5.1"))
+    #expect(UpdateChecker.isNewer("0.6.0", than: "0.5.1"))
+    #expect(!UpdateChecker.isNewer("v0.5.1", than: "0.5.1"))
+    #expect(!UpdateChecker.isNewer("v0.5.0", than: "0.5.1"))
+
+    let newerJSON = Data(#"{"tag_name":"v0.6.0","html_url":"https://github.com/NonBytes/RedactLens/releases/tag/v0.6.0","draft":false,"prerelease":false}"#.utf8)
+    let update = UpdateChecker.parseUpdate(from: newerJSON, currentVersion: "0.5.1")
+    #expect(update?.version == "0.6.0")
+    #expect(update?.url.absoluteString == "https://github.com/NonBytes/RedactLens/releases/tag/v0.6.0")
+
+    let prereleaseJSON = Data(#"{"tag_name":"v0.6.0-rc1","html_url":"https://github.com/NonBytes/RedactLens/releases/tag/v0.6.0-rc1","draft":false,"prerelease":true}"#.utf8)
+    #expect(UpdateChecker.parseUpdate(from: prereleaseJSON, currentVersion: "0.5.1") == nil)
+}

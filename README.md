@@ -10,7 +10,7 @@ Offline macOS SwiftUI app to mask customer data and secrets in text and screensh
 - **Built-in detection** — emails, Thai phone numbers, ID/long numbers, IPv4/IPv6, URLs, bare domains, credentials, JWTs, API keys, private-key blocks, and optional on-device name/organization detection (`NLTagger`).
 - **Custom words & regex** — case-sensitive exact-match lists (`.txt`/`.text` import/export) and ICU regex rules with sample testing, plus optional local persistence (`Save locally`).
 - **On-device OCR & mask styles** — Apple Vision Accurate OCR with automatic English/Thai detection, 2x upscaling for small screenshots (`<= 1600 px`), `Placeholder` / `Solid black` / `Blur` / `Pixelate` styles, shared placeholder numbering, multi-image queue (`Export All…`), canvas shortcuts (`Delete`/`Esc`), and metadata-free PNG copy/export.
-- **Offline-first** — all data stays in process memory with zero network requests or analytics.
+- **Offline-first** — all redaction stays in process memory with zero analytics; the app only checks GitHub Releases for newer versions (or manually via **RedactLens → Check for Updates…**).
 
 ## Download
 
