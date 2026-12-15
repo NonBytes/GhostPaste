@@ -140,3 +140,13 @@ import Testing
     #expect(result.text == "ภาษาไทย 😀 192.168.1.1")
     #expect(result.segments.allSatisfy { $0.replacementID == nil })
 }
+
+@Test func distinguishesThaiMobilesFromLongNumbers() {
+    for phone in ["0812345678", "081-234-5678", "061 234 5678", "0912345678", "+66812345678", "+66 81 234 5678", "02-123-4567"] {
+        #expect(Masker.mask(phone, custom: "").text == "[PHONE_1]")
+    }
+    for number in ["1234567890", "08123456789", "0812345678-12"] {
+        #expect(Masker.mask(number, custom: "").text == "[NUMBER_1]")
+    }
+    #expect(Masker.mask("ทดสอบ demo@example.com 0812345678", custom: "").text == "ทดสอบ [EMAIL_1] [PHONE_1]")
+}

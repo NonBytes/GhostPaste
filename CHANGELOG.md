@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5 — 2026-12-15
+
+- Classify Thai mobile numbers with 06, 08 or 09 prefixes and their +66 equivalents as PHONE, including common space and hyphen formats.
+- Include an Xcode project and shared RedactLens scheme for running and testing on macOS.
+
 ## 0.2.4 — 2026-12-15
 
 - Add a "Mask selected / Unmask selected" button to the detected-values table for bulk-toggling just the selected rows.

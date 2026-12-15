@@ -12,3 +12,6 @@ dist/
 *.mobileprovision
 exports/
 .swiftpm/
+
+xcuserdata/
+DerivedData/

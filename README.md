@@ -20,6 +20,12 @@ Download the ZIP from [Releases](https://github.com/NonBytes/RedactLens/releases
 
 The current prebuilt release targets **Apple Silicon** and requires **macOS 14 or later**. It is ad-hoc signed, not Developer ID signed or notarized; macOS may require approval in System Settings → Privacy & Security. You can also build from source below.
 
+## Run in Xcode
+
+Open `MaskData.xcodeproj`, select **RedactLens** and **My Mac**, then press **⌘R** to run or **⌘U** to test. Local builds use ad hoc signing.
+
+The project is included. Only maintainers regenerating it need XcodeGen. When adding files or changing the version, update `project.yml` as needed and run `xcodegen generate` from the repository root. Keep both version settings aligned with `VERSION`.
+
 ## Build from source
 
 Requires Xcode / its Swift toolchain with **Swift 6.0+**, Python 3, and macOS command-line tools (`sips`, `codesign`, and `zsh`). No third-party Swift packages are required.
@@ -82,7 +88,7 @@ Version is tracked in `VERSION`. To build a release archive:
 
 ```sh
 zsh scripts/build-app.sh
-ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.2.4-macos-arm64.zip
+ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.2.5-macos-arm64.zip
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for the pre-publication review scope.

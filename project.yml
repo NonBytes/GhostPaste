@@ -1,0 +1,34 @@
+name: MaskData
+options:
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  SWIFT_VERSION: "6.0"
+  GENERATE_INFOPLIST_FILE: YES
+  CODE_SIGN_IDENTITY: "-"
+targets:
+  RedactLens:
+    type: application
+    platform: macOS
+    sources: [Sources/MaskData, Assets]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: local.maskdata.app
+      PRODUCT_MODULE_NAME: MaskData
+      MARKETING_VERSION: "0.2.5"
+      CURRENT_PROJECT_VERSION: "0.2.5"
+      INFOPLIST_FILE: Config/App.plist
+  MaskDataTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/MaskDataTests]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: local.maskdata.app.tests
+    dependencies:
+      - target: RedactLens
+schemes:
+  RedactLens:
+    build:
+      targets:
+        RedactLens: all
+    test:
+      targets: [MaskDataTests]
