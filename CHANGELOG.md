@@ -4,7 +4,12 @@
 
 - Add opaque placeholder overlays using the same renderer for preview and PNG export.
 - Add Undo/Redo for area edits and percentage controls for moving and resizing selected areas.
-- Keep whole-line OCR coverage by default for review.
+- Align Image mode and redaction-area cards with the Text interface.
+- Add a resizable expanded image editor with shared masks, zoom and right-drag panning.
+- Replace the review checkbox with a Yes/No confirmation before image copy or export.
+- Cache previews and OCR results to reduce repeated work during editing.
+- Show OCR elapsed time and add an optional Fast English mode alongside Accurate recognition.
+- Keep whole-line OCR coverage by default for review. Accurate OCR latency remains under investigation.
 
 ## 0.3.0 — 2026-12-15
 

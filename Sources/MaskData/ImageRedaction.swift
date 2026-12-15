@@ -10,6 +10,7 @@ struct RedactionBox: Identifiable, Equatable {
     // Unit coordinates, origin at top left, independent of zoom.
     var rect: CGRect
     var enabled = true
+    var originalText: String = ""
 
     static func detected(_ line: String, bounds: CGRect, custom: String, rules: [RegexRule]) -> Self? {
         let result = Masker.mask(line, custom: custom, regexRules: rules)
@@ -18,8 +19,18 @@ struct RedactionBox: Identifiable, Equatable {
         let pad = bounds.height * 0.16
         let rect = CGRect(x: bounds.minX, y: 1 - bounds.maxY, width: bounds.width, height: bounds.height)
             .insetBy(dx: -pad, dy: -pad).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-        return Self(label: result.counts.keys.sorted().joined(separator: " · "), rect: rect)
+        return Self(label: result.counts.keys.sorted().joined(separator: " · "), rect: rect, originalText: line)
     }
+}
+
+struct OCRLine: Sendable {
+    let text: String
+    let bounds: CGRect
+}
+
+enum OCRMode: String, CaseIterable, Sendable {
+    case accurate = "Accurate"
+    case fast = "Fast (English)"
 }
 
 enum ImageRedaction {
@@ -35,18 +46,24 @@ enum ImageRedaction {
     }
 
     static func scan(_ image: CGImage, custom: String, rules: [RegexRule]) throws -> ([RedactionBox], Bool) {
+        let (lines, thai) = try recognize(image)
+        return (lines.compactMap { RedactionBox.detected($0.text, bounds: $0.bounds, custom: custom, rules: rules) }, thai)
+    }
+
+    static func recognize(_ image: CGImage, mode: OCRMode = .accurate) throws -> ([OCRLine], Bool) {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
+        request.recognitionLevel = mode == .fast ? .fast : .accurate
         request.usesLanguageCorrection = false
         let languages = try request.supportedRecognitionLanguages()
-        let thai = languages.first { $0.hasPrefix("th-") }
-        if let thai { request.recognitionLanguages = ["en-US", thai] }
+        let thai = mode == .accurate ? languages.first { $0.hasPrefix("th-") } : nil
+        request.recognitionLanguages = ["en-US"]
+        if let thai { request.recognitionLanguages.append(thai) }
         try VNImageRequestHandler(cgImage: image).perform([request])
-        let boxes = (request.results ?? []).compactMap { observation -> RedactionBox? in
+        let lines = (request.results ?? []).compactMap { observation -> OCRLine? in
             guard let line = observation.topCandidates(1).first?.string else { return nil }
-            return .detected(line, bounds: observation.boundingBox, custom: custom, rules: rules)
+            return OCRLine(text: line, bounds: observation.boundingBox)
         }
-        return (boxes, thai != nil)
+        return (lines, thai != nil)
     }
 
     static func png(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool = false) -> Data? {
@@ -72,19 +89,27 @@ enum ImageRedaction {
                 let region = CGRect(x: r.minX * frame.width, y: (1-r.maxY) * frame.height,
                                     width: r.width * frame.width, height: r.height * frame.height).integral
                 let label = "[\(box.label.replacingOccurrences(of: " · ", with: "_"))_\(index+1)]"
-                let font = CTFontCreateWithName("Helvetica" as CFString, min(24, max(4, region.height * 0.55)), nil)
-                let attrs: [NSAttributedString.Key: Any] = [
-                    NSAttributedString.Key(kCTFontAttributeName as String): font,
-                    NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)]
-                let line = CTLineCreateWithAttributedString(NSAttributedString(string: label, attributes: attrs))
-                let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+                // Measure glyphs and scale the font uniformly, preserving its proportions.
+                let padding = min(8, max(1, region.height * 0.14))
+                let available = region.insetBy(dx: padding, dy: padding)
+                guard available.width > 0, available.height > 0 else { continue }
+                func makeLine(_ size: CGFloat) -> CTLine {
+                    let font = CTFontCreateWithName("Menlo-Bold" as CFString, size, nil)
+                    let attrs: [NSAttributedString.Key: Any] = [
+                        NSAttributedString.Key(kCTFontAttributeName as String): font,
+                        NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)]
+                    return CTLineCreateWithAttributedString(NSAttributedString(string: label, attributes: attrs))
+                }
+                let initialSize = min(24, available.height)
+                let initial = makeLine(initialSize)
+                let bounds = CTLineGetBoundsWithOptions(initial, .useGlyphPathBounds)
+                let factor = min(1, available.width / max(bounds.width, 1), available.height / max(bounds.height, 1))
+                let line = makeLine(initialSize * factor)
+                let fitted = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
                 ctx.saveGState()
                 ctx.clip(to: region)
-                let factor = min(1, max(0.01, (region.width-4)/max(width,1)))
-                ctx.translateBy(x: region.minX+2, y: region.minY+region.height*0.25)
-                ctx.scaleBy(x: factor, y: 1)
                 ctx.textMatrix = .identity
-                ctx.textPosition = .zero
+                ctx.textPosition = CGPoint(x: region.midX - fitted.midX, y: region.midY - fitted.midY)
                 CTLineDraw(line, ctx)
                 ctx.restoreGState()
             }

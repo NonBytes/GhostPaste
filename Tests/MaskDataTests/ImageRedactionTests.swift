@@ -77,3 +77,50 @@ import UniformTypeIdentifiers
     #expect(solid != labeled)
     #expect(ImageRedaction.decode(labeled)?.width == 300)
 }
+
+@Test func placeholderGlyphsStayCenteredInWideAndNarrowAreas() throws {
+    for (width, height) in [(300, 60), (90, 60), (250, 25)] {
+        let ctx = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width*4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(ctx.makeImage())
+        let png = try #require(ImageRedaction.png(image, boxes: [
+            .init(label: "EMAIL", rect: CGRect(x: 0, y: 0, width: 1, height: 1))
+        ], placeholders: true))
+        let rendered = try #require(ImageRedaction.decode(png))
+        ctx.draw(rendered, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let bytes = try #require(ctx.data).assumingMemoryBound(to: UInt8.self)
+        var xs: [Int] = [], ys: [Int] = []
+        for y in 0..<height {
+            for x in 0..<width where bytes[(y*width+x)*4] > 80 {
+                xs.append(x); ys.append(y)
+            }
+        }
+        let minX = try #require(xs.min()), maxX = try #require(xs.max())
+        let minY = try #require(ys.min()), maxY = try #require(ys.max())
+        #expect(abs(Double(minX+maxX)/2 - Double(width-1)/2) <= 2)
+        #expect(abs(Double(minY+maxY)/2 - Double(height-1)/2) <= 2)
+        #expect(minX > 0 && maxX < width-1 && minY > 0 && maxY < height-1)
+    }
+}
+
+@Test @MainActor func zoomReusesRenderedPreviewAndClearDiscardsPendingWork() async throws {
+    let ctx = try #require(CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8,
+        bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let session = ImageSession()
+    session.image = try #require(ctx.makeImage())
+    session.boxes = [.init(label: "Manual", rect: CGRect(x: 0, y: 0, width: 0.5, height: 1))]
+    for _ in 0..<200 {
+        if session.renderedPreview != nil { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let cached = try #require(session.renderedPreview)
+    for zoom in [1.5, 2.0, 3.0, 5.0] {
+        session.zoom = zoom
+        #expect(session.renderedPreview === cached)
+    }
+    session.placeholders = true
+    session.clear()
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(session.renderedPreview == nil && session.image == nil)
+}

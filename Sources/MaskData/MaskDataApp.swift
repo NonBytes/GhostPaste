@@ -531,7 +531,7 @@ enum MaskColors {
     }
 }
 
-private enum Brand {
+enum Brand {
     static var icon: NSImage {
         let local = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent("Assets/RedactLens.png")
