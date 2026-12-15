@@ -200,3 +200,59 @@ import UniformTypeIdentifiers
     try await Task.sleep(for: .milliseconds(100))
     #expect(session.boxes.isEmpty && !session.matching)
 }
+
+@Test func wordMasksKeepPublicContextAndSeparateRepeatedValues() {
+    let text = "Contact demo@example.com or demo@example.com today"
+    let ns = text as NSString
+    let words = ["Contact", "demo@example.com", "or", "demo@example.com", "today"]
+    var cursor = 0
+    let geometry = words.enumerated().map { index, word -> OCRWord in
+        let range = ns.range(of: word, range: NSRange(location: cursor, length: ns.length-cursor))
+        cursor = NSMaxRange(range)
+        return OCRWord(range: range, bounds: CGRect(x: 0.05+Double(index)*0.18, y: 0.6, width: 0.15, height: 0.04))
+    }
+    let line = OCRLine(text: text, bounds: CGRect(x: 0.05, y: 0.6, width: 0.9, height: 0.04), words: geometry)
+    let boxes = line.detected(custom: "", rules: [])
+    #expect(boxes.count == 2)
+    #expect(boxes.allSatisfy { $0.label == "EMAIL" && $0.originalText == "demo@example.com" })
+    #expect(boxes[0].rect.maxX < boxes[1].rect.minX)
+    #expect(boxes[0].rect.width < line.bounds.width/2)
+}
+
+@Test func missingWordGeometryFallsBackForTheEntireLine() {
+    let text = "Contact demo@example.com now"
+    let bounds = CGRect(x: 0.1, y: 0.6, width: 0.8, height: 0.04)
+    let line = OCRLine(text: text, bounds: bounds, words: [
+        OCRWord(range: (text as NSString).range(of: "demo@example.com"), bounds: nil)])
+    let boxes = line.detected(custom: "", rules: [])
+    #expect(boxes.count == 1)
+    #expect(boxes[0].originalText == text)
+    #expect(boxes[0].rect.width > bounds.width)
+}
+
+@Test func unicodeCustomWordGeometryUsesUTF16RangesAndKeepsCombiningMarks() {
+    let text = "🙂 ลูกค้า คุณศรัญยู ยืนยัน"
+    let word = "คุณศรัญยู"
+    let bounds = CGRect(x: 0.1, y: 0.5, width: 0.8, height: 0.05)
+    let region = CGRect(x: 0.4, y: 0.5, width: 0.2, height: 0.05)
+    let line = OCRLine(text: text, bounds: bounds, words: [
+        OCRWord(range: (text as NSString).range(of: word), bounds: region)])
+    let boxes = line.detected(custom: word, rules: [])
+    #expect(boxes.count == 1)
+    #expect(boxes[0].originalText == word)
+    #expect(boxes[0].rect.minX < region.minX && boxes[0].rect.maxX > region.maxX)
+    #expect(boxes[0].rect.width < bounds.width)
+}
+
+@Test func multiwordRegexRequiresCompleteCoverage() {
+    let text = "Login password = supersecret done"
+    let ns = text as NSString
+    let bounds = CGRect(x: 0.1, y: 0.5, width: 0.8, height: 0.05)
+    let words = ["password", "=", "supersecret"].enumerated().map { index, word in
+        OCRWord(range: ns.range(of: word), bounds: CGRect(x: 0.25+Double(index)*0.15, y: 0.5, width: 0.12, height: 0.05))
+    }
+    let line = OCRLine(text: text, bounds: bounds, words: words)
+    #expect(line.detected(custom: "", rules: []).first?.originalText == "password = supersecret")
+    let incomplete = OCRLine(text: text, bounds: bounds, words: Array(words.dropLast()))
+    #expect(incomplete.detected(custom: "", rules: []).first?.originalText == text)
+}

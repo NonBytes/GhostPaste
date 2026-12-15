@@ -6,11 +6,11 @@ A native macOS app to mask customer information and secrets before pasting text 
 
 ## Screenshot redaction
 
-Choose Image and paste a screenshot (⌘V), drop a local file, or use Open image (⌘O). Apple Vision runs on-device. The app prepares Accurate OCR in the background at launch. Selecting an image immediately may still require waiting for preparation. Accurate mode includes Thai when supported by macOS. Fast (English) is an optional mode for English screenshots. After switching modes, press Rescan to run a fresh measurement. OCR time includes queue and setup, excludes masking and preview generation, and labels reused results as Cached. Matching OCR lines are covered in black using built-in detection plus your custom words and regex rules. Image mode always runs built-in detection. Rescan resets automatic toggles and retains manual boxes.
+Choose Image and paste a screenshot (⌘V), drop a local file, or use Open image (⌘O). Apple Vision runs on-device. A startup screen prepares Accurate OCR before the workspace opens. First-time preparation can take longer while macOS builds its local model cache. Automatic language detection handles mixed English and Thai when Thai is supported by macOS. Thai names and places require custom words or regex rules; they are not detected automatically as personal data. Press Rescan to run a fresh measurement. OCR time includes queue and setup, excludes masking and preview generation, and labels reused results as Cached. Sensitive matches use padded word-level OCR regions from built-in detection, custom words and regex rules, keeping surrounding text visible. Missing or invalid word geometry falls back to the whole matching line. A word region may cover more than the exact substring, especially in text without spaces; review the image manually. Image mode always runs built-in detection. Rescan resets automatic toggles and retains manual boxes.
 
 Placeholders are enabled by default to show category labels on opaque masks colored to match the redaction cards. Click the area-count badge to open a table with per-row, selected-row and bulk masking controls. Select an area with its Select button to adjust its position and size. Undo/Redo restores area edits. Placeholder numbering follows region order. Check the preview at higher zoom. Use the large image canvas in the main window. Toggle Show original to compare with the source. Turn it off to edit masks. Left-drag to draw masks and right-drag to pan a zoomed image. Check names, Thai text, codes and secrets split across lines manually. Language availability depends on macOS. The first frame of still images up to 40 MP and 16,384 pixels per side is supported.
 
-Enable at least one mask, choose Copy for AI or Export PNG, then answer Yes in the review confirmation to continue. No or Esc cancels. The app renders a fresh opaque bitmap without copying source metadata. Clear image removes the current image and clears its last copy if the clipboard is unchanged. Clipboard managers may retain earlier copies.
+Enable at least one mask, choose Copy for AI or Export PNG, then answer Yes in the review confirmation to continue. No or Esc cancels. The app renders a fresh opaque bitmap without copying source metadata. Copy, export and image errors appear in a dismissible notification above the footer. Clear image removes the current image and clears its last copy if the clipboard is unchanged. Clipboard managers may retain earlier copies.
 
 ## Features
 
@@ -96,7 +96,8 @@ Version is tracked in `VERSION`. To build a release archive:
 
 ```sh
 zsh scripts/build-app.sh
-ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app dist/RedactLens-0.3.0-macos-arm64.zip
+version=$(cat VERSION)
+ditto -c -k --sequesterRsrc --keepParent dist/RedactLens.app "dist/RedactLens-${version}-macos-arm64.zip"
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for the pre-publication review scope.

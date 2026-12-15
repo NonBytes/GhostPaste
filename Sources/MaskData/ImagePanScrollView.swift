@@ -70,9 +70,19 @@ struct ImagePanScrollView<Content: View>: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.drawsBackground = false
+        // Give the embedded hosting surface its own opaque, clipped viewport.
+        // Transparent backing stores can retain surrounding UI during live resize.
+        scroll.drawsBackground = true
+        scroll.backgroundColor = .white
+        scroll.clipsToBounds = true
+        scroll.contentView.clipsToBounds = true
         scroll.onZoom = onZoom
-        scroll.documentView = ImagePanHostingView(rootView: content)
+        let host = ImagePanHostingView(rootView: content)
+        // The image geometry owns this size, not the hosting view's intrinsic size.
+        host.sizingOptions = []
+        host.clipsToBounds = true
+        host.setFrameSize(contentSize)
+        scroll.documentView = host
         return scroll
     }
 

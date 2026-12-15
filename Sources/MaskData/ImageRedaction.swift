@@ -23,14 +23,65 @@ struct RedactionBox: Identifiable, Equatable {
     }
 }
 
+struct OCRWord: Sendable {
+    let range: NSRange
+    let bounds: CGRect?
+}
+
 struct OCRLine: Sendable {
     let text: String
     let bounds: CGRect
-}
+    var words: [OCRWord] = []
 
-enum OCRMode: String, CaseIterable, Sendable {
-    case accurate = "Accurate"
-    case fast = "Fast (English)"
+    func detected(custom: String, rules: [RegexRule]) -> [RedactionBox] {
+        let result = Masker.mask(text, custom: custom, regexRules: rules)
+        guard !result.replacements.isEmpty else { return [] }
+        func fallback() -> [RedactionBox] {
+            RedactionBox.detected(text, bounds: bounds, custom: custom, rules: rules).map { [$0] } ?? []
+        }
+        guard !words.isEmpty else { return fallback() }
+        let replacements = Dictionary(uniqueKeysWithValues: result.replacements.map { ($0.id, $0) })
+        var cursor = 0
+        var reconstructed = ""
+        var boxes: [RedactionBox] = []
+        for segment in result.segments {
+            guard let id = segment.replacementID, let replacement = replacements[id] else {
+                cursor += segment.text.utf16.count
+                reconstructed += segment.text
+                continue
+            }
+            let value = replacement.original
+            let range = NSRange(location: cursor, length: value.utf16.count)
+            guard let swiftRange = Range(range, in: text), String(text[swiftRange]) == value else { return fallback() }
+            let covered = words.filter { NSIntersectionRange($0.range, range).length > 0 }
+            // Every non-whitespace character must have geometry. Never estimate by
+            // proportional character widths: fonts and Thai combining marks vary.
+            var coverage = IndexSet()
+            var rect = CGRect.null
+            for word in covered {
+                guard let b = word.bounds, b.minX.isFinite, b.minY.isFinite,
+                      b.width.isFinite, b.height.isFinite, b.width > 0, b.height > 0,
+                      b.minX >= 0, b.minY >= 0, b.maxX <= 1, b.maxY <= 1 else { return fallback() }
+                let intersection = NSIntersectionRange(word.range, range)
+                coverage.insert(integersIn: intersection.location..<NSMaxRange(intersection))
+                rect = rect.union(b)
+            }
+            for index in text[swiftRange].indices where !text[index].isWhitespace {
+                let next = text.index(after: index)
+                let characterRange = NSRange(index..<next, in: text)
+                guard coverage.contains(integersIn: characterRange.location..<NSMaxRange(characterRange)) else { return fallback() }
+            }
+            guard !rect.isNull else { return fallback() }
+            let pad = max(bounds.height, rect.height) * 0.16
+            let normalized = CGRect(x: rect.minX, y: 1-rect.maxY, width: rect.width, height: rect.height)
+                .insetBy(dx: -pad, dy: -pad).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            boxes.append(RedactionBox(label: replacement.kind, rect: normalized, originalText: value))
+            cursor += value.utf16.count
+            reconstructed += value
+        }
+        guard reconstructed == text, !boxes.isEmpty else { return fallback() }
+        return boxes
+    }
 }
 
 enum ImageRedaction {
@@ -47,20 +98,23 @@ enum ImageRedaction {
 
     static func scan(_ image: CGImage, custom: String, rules: [RegexRule]) throws -> ([RedactionBox], Bool) {
         let (lines, thai) = try recognize(image)
-        return (lines.compactMap { RedactionBox.detected($0.text, bounds: $0.bounds, custom: custom, rules: rules) }, thai)
+        return (lines.flatMap { $0.detected(custom: custom, rules: rules) }, thai)
     }
 
-    static func recognize(_ image: CGImage, mode: OCRMode = .accurate) throws -> ([OCRLine], Bool) {
-        let (request, thai) = try makeRequest(mode: mode)
+    static func recognize(_ image: CGImage) throws -> ([OCRLine], Bool) {
+        let (request, thai) = try makeRequest()
         return try perform(image, request: request, thai: thai)
     }
 
-    static func makeRequest(mode: OCRMode) throws -> (VNRecognizeTextRequest, Bool) {
+    static func makeRequest() throws -> (VNRecognizeTextRequest, Bool) {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = mode == .fast ? .fast : .accurate
+        request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
+        // Language priority alone can select the English model for Thai lines.
+        // Let Vision choose the model for mixed Thai/English screenshots.
+        request.automaticallyDetectsLanguage = true
         let languages = try request.supportedRecognitionLanguages()
-        let thai = mode == .accurate ? languages.first { $0.hasPrefix("th-") } : nil
+        let thai = languages.first { $0.hasPrefix("th-") }
         request.recognitionLanguages = ["en-US"]
         if let thai { request.recognitionLanguages.append(thai) }
         return (request, thai != nil)
@@ -69,8 +123,16 @@ enum ImageRedaction {
     static func perform(_ image: CGImage, request: VNRecognizeTextRequest, thai: Bool) throws -> ([OCRLine], Bool) {
         try VNImageRequestHandler(cgImage: image).perform([request])
         let lines = (request.results ?? []).compactMap { observation -> OCRLine? in
-            guard let line = observation.topCandidates(1).first?.string else { return nil }
-            return OCRLine(text: line, bounds: observation.boundingBox)
+            guard let candidate = observation.topCandidates(1).first else { return nil }
+            let line = candidate.string
+            // Accurate Vision provides word-level bounds, including punctuation.
+            // Store value geometry once so custom-rule edits reuse the OCR cache.
+            let tokenPattern = try! NSRegularExpression(pattern: #"\S+"#)
+            let tokens = tokenPattern.matches(in: line, range: NSRange(line.startIndex..., in: line)).compactMap { match -> OCRWord? in
+                guard let range = Range(match.range, in: line) else { return nil }
+                return OCRWord(range: match.range, bounds: (try? candidate.boundingBox(for: range))?.boundingBox)
+            }
+            return OCRLine(text: line, bounds: observation.boundingBox, words: tokens)
         }
         return (lines, thai)
     }

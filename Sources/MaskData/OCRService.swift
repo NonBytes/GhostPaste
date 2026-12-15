@@ -11,7 +11,7 @@ actor OCRService {
 
     private func request() throws -> VNRecognizeTextRequest {
         if let accurateRequest { return accurateRequest }
-        let (request, supportsThai) = try ImageRedaction.makeRequest(mode: .accurate)
+        let (request, supportsThai) = try ImageRedaction.makeRequest()
         accurateRequest = request
         thai = supportsThai
         return request
@@ -38,19 +38,12 @@ actor OCRService {
         }
     }
 
-    private func accurate(_ image: CGImage) throws -> ([OCRLine], Bool) {
+    func recognize(_ image: CGImage) throws -> ([OCRLine], Bool) {
         let request = try request()
         do { return try ImageRedaction.perform(image, request: request, thai: thai) }
         catch {
             accurateRequest = nil
             throw error
         }
-    }
-
-    nonisolated func recognize(_ image: CGImage, mode: OCRMode) async throws -> ([OCRLine], Bool) {
-        if mode == .accurate { return try await accurate(image) }
-        return try await Task.detached(priority: .userInitiated) {
-            try ImageRedaction.recognize(image, mode: mode)
-        }.value
     }
 }

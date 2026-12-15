@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.1 — 2026-12-16
+
+- Detect mixed Thai and English automatically to avoid missing Thai lines when English has priority.
+- Mask sensitive words in screenshots while retaining surrounding text; fall back to full-line masks when word geometry is incomplete.
+- Show dismissible Image copy/export confirmations and errors.
+- Keep sidebar card margins and spacing consistent, with room for the scrollbar.
+- Constrain the embedded image canvas during window resizing.
+- Prepare Accurate OCR behind a startup screen and remove the Fast/Accurate selector.
+- Preserve Image paste, undo and redo shortcuts, and simplify OCR status labels.
+- Add regression coverage for stale OCR results, image changes, error feedback and word geometry.
+
 ## 0.4.0 — 2026-12-16
 
 - Add icons to the Fit, Undo, Redo and Rescan buttons in Image mode.

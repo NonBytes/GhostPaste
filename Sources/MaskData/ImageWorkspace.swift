@@ -2,7 +2,20 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+struct ImageNotice: Equatable {
+    let text: String
+    var isError = false
+}
+
 @MainActor @Observable final class ImageSession {
+    @ObservationIgnored private let recognize: @Sendable (CGImage) async throws -> ([OCRLine], Bool)
+
+    init(recognize: @escaping @Sendable (CGImage) async throws -> ([OCRLine], Bool) = {
+        try await OCRService.shared.recognize($0)
+    }) {
+        self.recognize = recognize
+    }
+
     var image: CGImage?
     var renderedPreview: CGImage?
     private var previewGeneration = UUID()
@@ -83,14 +96,11 @@ import UniformTypeIdentifiers
     var reviewed = false
     var original = false
     var zoom = 1.0
-    var message = ""
+    var notice: ImageNotice?
     var busy = false
     var ocrSeconds: Double?
     var ocrStartedAt: TimeInterval?
     var reusedOCR = false
-    var ocrMode = OCRMode.accurate
-    private var cachedMode: OCRMode?
-    var measuredOCRMode: OCRMode?
     private var generation = UUID()
     private var copiedChange: Int?
 
@@ -101,8 +111,6 @@ import UniformTypeIdentifiers
         ocrSeconds = nil
         ocrStartedAt = nil
         reusedOCR = false
-        measuredOCRMode = nil
-        cachedMode = nil
         image = nil
         ocrCache = nil
         renderedPreview = nil
@@ -110,25 +118,24 @@ import UniformTypeIdentifiers
         resetHistory()
         original = false
         zoom = 1
-        message = ""
+        notice = nil
         if NSPasteboard.general.changeCount == copiedChange { NSPasteboard.general.clearContents() }
         copiedChange = nil
     }
 
     func load(_ data: Data?, custom: String, rules: [RegexRule]) {
         guard let data, let decoded = ImageRedaction.decode(data) else {
-            message = "Cannot load image. Choose a screenshot up to 40 MP and 16,384 px per side."
+            notice = ImageNotice(text: "Cannot load image. Choose a screenshot up to 40 MP and 16,384 px per side.", isError: true)
             reviewed = false
             return
         }
         invalidateMatching()
+        notice = nil
         generation = UUID()
         busy = false
         ocrSeconds = nil
         ocrStartedAt = nil
         reusedOCR = false
-        measuredOCRMode = nil
-        cachedMode = nil
         image = decoded
         ocrCache = nil
         renderedPreview = decoded
@@ -144,7 +151,7 @@ import UniformTypeIdentifiers
         latestCustom = custom
         latestRules = rules
         if busy { return }
-        if !forceOCR, cachedMode == ocrMode, let ocrCache {
+        if !forceOCR, let ocrCache {
             reusedOCR = true
             applyOCR(ocrCache, thai: cachedThai, custom: custom, rules: rules)
             return
@@ -153,16 +160,15 @@ import UniformTypeIdentifiers
         generation = token
         busy = true
         reviewed = false
-        message = "Recognizing text locally…"
+        notice = nil
         reusedOCR = false
         ocrSeconds = nil
         let started = ProcessInfo.processInfo.systemUptime
         ocrStartedAt = started
-        let mode = ocrMode
-        measuredOCRMode = mode
+        let recognize = recognize
         let work = Task.detached(priority: .userInitiated) {
             let result: Result<([OCRLine], Bool), Error>
-            do { result = .success(try await OCRService.shared.recognize(image, mode: mode)) }
+            do { result = .success(try await recognize(image)) }
             catch { result = .failure(error) }
             return (result, ProcessInfo.processInfo.systemUptime - started)
         }
@@ -175,11 +181,10 @@ import UniformTypeIdentifiers
             switch result {
             case .success(let (lines, thai)):
                 ocrCache = lines
-                cachedMode = mode
                 cachedThai = thai
                 applyOCR(lines, thai: thai, custom: latestCustom, rules: latestRules)
             case .failure:
-                message = "OCR failed. Draw masks manually or retry."
+                notice = ImageNotice(text: "OCR failed. Draw masks manually or retry.", isError: true)
             }
         }
     }
@@ -189,19 +194,15 @@ import UniformTypeIdentifiers
         matchGeneration = token
         pendingMatch = (token, lines, thai, custom, rules)
         matching = true
-        message = "Finding sensitive areas…"
         guard matchWorker == nil else { return }
         matchWorker = Task {
             while let job = pendingMatch {
                 pendingMatch = nil
                 let found = await Task.detached(priority: .userInitiated) {
-                    job.lines.compactMap {
-                        RedactionBox.detected($0.text, bounds: $0.bounds, custom: job.custom, rules: job.rules)
-                    }
+                    job.lines.flatMap { $0.detected(custom: job.custom, rules: job.rules) }
                 }.value
                 guard job.token == matchGeneration else { continue }
                 boxes = found + boxes.filter { $0.label == "Manual" }
-                message = "\(found.count) matching regions. " + (job.thai ? "English + Thai OCR." : "Thai OCR unavailable. Check Thai text manually.")
             }
             matching = false
             matchWorker = nil
@@ -218,7 +219,7 @@ import UniformTypeIdentifiers
 
     func export(copy: Bool) {
         guard !busy, !matching, !original, let image, let data = ImageRedaction.png(image, boxes: boxes, placeholders: placeholders) else {
-            message = "Unable to render PNG."
+            notice = ImageNotice(text: "Unable to render PNG.", isError: true)
             return
         }
         let confirmation = NSAlert()
@@ -231,16 +232,16 @@ import UniformTypeIdentifiers
         if copy {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
-            guard pasteboard.setData(data, forType: .png) else { message = "Copy failed."; return }
+            guard pasteboard.setData(data, forType: .png) else { notice = ImageNotice(text: "Copy failed.", isError: true); return }
             copiedChange = pasteboard.changeCount
-            message = "Redacted PNG copied."
+            notice = ImageNotice(text: "Redacted PNG copied.")
         } else {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.png]
             panel.nameFieldStringValue = "Redacted.png"
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            do { try data.write(to: url, options: .atomic); message = "PNG saved." }
-            catch { message = "Could not save PNG." }
+            do { try data.write(to: url, options: .atomic); notice = ImageNotice(text: "PNG saved.") }
+            catch { notice = ImageNotice(text: "Could not save PNG.", isError: true) }
         }
     }
 }
@@ -303,7 +304,9 @@ struct ImageWorkspace: View {
                             .help(session.original ? "Return to the masked image" : "Preview the original image")
                             .disabled(session.image == nil)
                         Button("Open", systemImage: "folder", action: openPanel)
+                            .keyboardShortcut("o")
                         Button("Paste", systemImage: "doc.on.clipboard", action: pasteImage)
+                            .keyboardShortcut("v")
                     }.frame(height: 36)
                     GeometryReader { proxy in
                         if let image = session.image { canvas(image, proxy.size) }
@@ -312,7 +315,7 @@ struct ImageWorkspace: View {
                                 description: Text("Paste with ⌘V or open an image."))
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                    }.padding(12).background(targeted ? Theme.blue.opacity(0.1) : .white, in: RoundedRectangle(cornerRadius: 10))
+                    }.clipped().padding(12).background(targeted ? Theme.blue.opacity(0.1) : .white, in: RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
                 }.frame(maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: 12) {
@@ -322,8 +325,10 @@ struct ImageWorkspace: View {
                         Slider(value: $session.zoom, in: 1...5).frame(width: 110).accessibilityLabel("Zoom")
                         Button("Fit", systemImage: "arrow.down.right.and.arrow.up.left") { session.zoom = 1 }
                         Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+                            .keyboardShortcut("z")
                             .disabled(!session.canUndo || session.busy)
                         Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
+                            .keyboardShortcut("z", modifiers: [.command, .shift])
                             .disabled(!session.canRedo || session.busy)
                     }
                     Toggle("Show placeholders on masked areas", isOn: $session.placeholders).toggleStyle(.switch)
@@ -339,6 +344,18 @@ struct ImageWorkspace: View {
                     }
                 }.padding(16).background(.white, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
+                if let notice = session.notice {
+                    HStack {
+                        Label(notice.text, systemImage: notice.isError ? "exclamationmark.triangle" : "checkmark.circle")
+                            .font(.callout).textSelection(.enabled)
+                        Spacer()
+                        Button { session.notice = nil } label: { Image(systemName: "xmark") }
+                            .buttonStyle(.plain).accessibilityLabel("Dismiss notification")
+                    }
+                    .foregroundStyle(notice.isError ? Color.red : Color.green)
+                    .padding(10)
+                    .background((notice.isError ? Color.red : Color.green).opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+                }
                 HStack {
                     Label("Review before sending. OCR may miss sensitive data.", systemImage: "eye")
                         .font(.callout).foregroundStyle(.secondary)
@@ -427,25 +444,18 @@ struct ImageWorkspace: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 12) {
+                    LazyVStack(spacing: 20) {
                         ForEach(Array(session.boxes.enumerated()), id: \.element.id) { index, box in
                             areaCard(box, index)
                         }
-                    }.padding(2)
+                    }.padding(20)
                 }
+                .padding(.horizontal, -20)
             }
-            Picker("OCR mode", selection: $session.ocrMode) {
-                ForEach(OCRMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
-            }.disabled(session.busy)
-            Text(session.ocrMode == .fast
-                 ? "Fast mode recognizes English. Check Thai text manually or use Accurate."
-                 : "Accurate mode recognizes English and Thai when available.")
-                .font(.caption).foregroundStyle(.secondary)
-            OCRTimingView(session: session).font(.caption).foregroundStyle(.secondary)
-                .help("Time from OCR request to recognition completion, including queue and setup. Excludes masking and preview rendering. Cached results retain the last measured OCR time.")
             HStack {
                 if session.busy || session.matching { ProgressView().controlSize(.small) }
-                Text(session.message).font(.caption).foregroundStyle(.secondary)
+                OCRTimingView(session: session).font(.caption).foregroundStyle(.secondary)
+                    .help("Time from OCR request to recognition completion, including queue and setup. Excludes masking and preview rendering. Cached results retain the last measured OCR time.")
                 Spacer(minLength: 0)
                 Button("Rescan", systemImage: "arrow.clockwise") { session.scan(custom, rules, forceOCR: true) }
                     .disabled(session.image == nil || session.busy)
@@ -457,10 +467,7 @@ struct ImageWorkspace: View {
                 coordinate("Width", index, \.size.width, 0.001...max(0.001, 1-session.boxes[index].rect.minX))
                 coordinate("Height", index, \.size.height, 0.001...max(0.001, 1-session.boxes[index].rect.minY))
             }
-            Divider()
-            Label("Review before sending. OCR may miss sensitive data.", systemImage: "eye")
-                .font(.callout).foregroundStyle(.secondary)
-        }.padding(16).frame(maxHeight: .infinity).background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+        }.padding(20).frame(maxHeight: .infinity).background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.7)))
     }
 
@@ -567,7 +574,7 @@ private struct OCRTimingView: View {
                     Text("Processing · \(max(0, ProcessInfo.processInfo.systemUptime-started), specifier: "%.1f") s")
                 }
             } else if let seconds = session.ocrSeconds {
-                Text("\(seconds, specifier: "%.2f") s · \(session.measuredOCRMode?.rawValue ?? "")\(session.reusedOCR ? " · Cached" : "")")
+                Text("\(seconds, specifier: "%.2f") s\(session.reusedOCR ? " · Cached" : "")")
             } else {
                 Text("—")
             }

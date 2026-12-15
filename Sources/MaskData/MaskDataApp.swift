@@ -76,21 +76,11 @@ struct RedactLensApp: App {
                     .keyboardShortcut("v", modifiers: [.command, .shift])
                     .disabled(MenuActions.shared.textActions == nil)
                 Button("Open Image…") { MenuActions.shared.imageActions?.open() }
-                    .keyboardShortcut("o", modifiers: [.command])
-                    .disabled(MenuActions.shared.imageActions == nil)
-                Button("Paste Image") { MenuActions.shared.imageActions?.paste() }
-                    .keyboardShortcut("v", modifiers: [.command])
                     .disabled(MenuActions.shared.imageActions == nil)
                 Divider()
                 Button("Fit to Window") { MenuActions.shared.imageActions?.fit() }
                     .keyboardShortcut("0", modifiers: [.command])
                     .disabled(MenuActions.shared.imageActions == nil)
-                Button("Undo") { MenuActions.shared.imageActions?.undo() }
-                    .keyboardShortcut("z", modifiers: [.command])
-                    .disabled(!(MenuActions.shared.imageActions?.canUndo ?? false))
-                Button("Redo") { MenuActions.shared.imageActions?.redo() }
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
-                    .disabled(!(MenuActions.shared.imageActions?.canRedo ?? false))
                 Divider()
                 Button("Manage Masking Words…") { MenuActions.shared.sharedActions?.manageWords() }
                     .keyboardShortcut("m", modifiers: [.command, .shift])
@@ -561,7 +551,7 @@ struct ComparisonView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 12) {
+                    LazyVStack(spacing: 20) {
                         ForEach(Array(replacements.enumerated()), id: \.element.id) { index, entry in
                             ReplacementCard(entry: entry, color: MaskColors.color(at: index), isMasked: Binding(
                                 get: { !excluded.contains(entry.id) },
@@ -572,14 +562,15 @@ struct ComparisonView: View {
                             ))
                         }
                     }
-                    .padding(2)
+                    .padding(20)
                 }
+                .padding(.horizontal, -20)
             }
             Divider()
             Label("Unmasked values are copied as their original text", systemImage: "info.circle")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .padding(16)
+        .padding(20)
         .background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.7)))
         .sheet(isPresented: $showingTable) {
