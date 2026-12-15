@@ -163,3 +163,40 @@ import UniformTypeIdentifiers
     session.redo()
     #expect(session.boxes.allSatisfy { !$0.enabled })
 }
+
+@Test func bitmapPreviewAndPNGExportHaveIdenticalPixels() throws {
+    let ctx = try #require(CGContext(data: nil, width: 100, height: 60, bitsPerComponent: 8, bytesPerRow: 400,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    ctx.setFillColor(gray: 1, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: 100, height: 60))
+    let source = try #require(ctx.makeImage())
+    let boxes = [RedactionBox(label: "EMAIL", rect: CGRect(x: 0.1, y: 0.2, width: 0.8, height: 0.5))]
+    func pixels(_ image: CGImage) throws -> Data {
+        let output = try #require(CGContext(data: nil, width: 100, height: 60, bitsPerComponent: 8, bytesPerRow: 400,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        output.draw(image, in: CGRect(x: 0, y: 0, width: 100, height: 60))
+        return Data(bytes: try #require(output.data), count: 24000)
+    }
+    for labels in [true, false] {
+        let direct = try #require(ImageRedaction.render(source, boxes: boxes, placeholders: labels))
+        let encoded = try #require(ImageRedaction.png(source, boxes: boxes, placeholders: labels))
+        let decoded = try #require(ImageRedaction.decode(encoded))
+        #expect(try pixels(direct) == pixels(decoded))
+    }
+}
+
+@Test @MainActor func OCRMatchingKeepsNewestRulesAndClearRejectsPendingResults() async throws {
+    let session = ImageSession()
+    let lines = [OCRLine(text: "Customer", bounds: CGRect(x: 0, y: 0.5, width: 0.5, height: 0.1))]
+    session.applyOCR(lines, thai: true, custom: "Customer", rules: [])
+    session.applyOCR(lines, thai: true, custom: "", rules: [])
+    for _ in 0..<200 {
+        if !session.matching { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(!session.matching && session.boxes.isEmpty)
+    session.applyOCR(lines, thai: true, custom: "Customer", rules: [])
+    session.clear()
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(session.boxes.isEmpty && !session.matching)
+}

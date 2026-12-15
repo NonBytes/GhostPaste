@@ -75,7 +75,7 @@ enum ImageRedaction {
         return (lines, thai)
     }
 
-    static func png(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool = false) -> Data? {
+    static func render(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool = false) -> CGImage? {
         let w = image.width, h = image.height
         guard boxes.contains(where: { $0.enabled }),
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
@@ -124,9 +124,13 @@ enum ImageRedaction {
                 ctx.restoreGState()
             }
         }
+        return ctx.makeImage()
+    }
+
+    static func png(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool = false) -> Data? {
+        guard let output = render(image, boxes: boxes, placeholders: placeholders) else { return nil }
         let data = NSMutableData()
-        guard let output = ctx.makeImage(),
-              let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, output, nil)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
     }

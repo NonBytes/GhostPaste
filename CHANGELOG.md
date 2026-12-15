@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3 — 2026-12-16 (Pre-release)
+
+- Show colored image placeholders by default.
+- Render image previews directly as bitmaps, without PNG encoding and decoding during editing.
+- Match OCR text against masking rules off the UI thread, serialize matching and reject stale results.
+
 ## 0.3.2 — 2026-12-15 (Pre-release)
 
 - Restore a single large image canvas with Show original and move the mode selector into the app header.

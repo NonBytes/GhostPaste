@@ -12,6 +12,16 @@ import UniformTypeIdentifiers
     private var cachedThai = false
     private var latestCustom = ""
     private var latestRules: [RegexRule] = []
+    var matching = false
+    @ObservationIgnored private var matchGeneration = UUID()
+    @ObservationIgnored private var matchWorker: Task<Void, Never>?
+    @ObservationIgnored private var pendingMatch: (token: UUID, lines: [OCRLine], thai: Bool, custom: String, rules: [RegexRule])?
+
+    private func invalidateMatching() {
+        matchGeneration = UUID()
+        pendingMatch = nil
+        matching = false
+    }
 
     private func refreshPreview() {
         let token = UUID()
@@ -27,8 +37,7 @@ import UniformTypeIdentifiers
             guard !Task.isCancelled else { return }
             previewRendering = true
             let output = await Task.detached(priority: .userInitiated) {
-                guard let data = ImageRedaction.png(image, boxes: boxes, placeholders: labels) else { return image }
-                return ImageRedaction.decode(data) ?? image
+                ImageRedaction.render(image, boxes: boxes, placeholders: labels) ?? image
             }.value
             previewRendering = false
             guard previewGeneration == token else { refreshPreview(); return }
@@ -47,7 +56,7 @@ import UniformTypeIdentifiers
             }
         }
     }
-    var placeholders = false { didSet { reviewed = false; refreshPreview() } }
+    var placeholders = true { didSet { reviewed = false; refreshPreview() } }
     private var restoring = false
     private var undoStack: [[RedactionBox]] = []
     private var redoStack: [[RedactionBox]] = []
@@ -86,6 +95,7 @@ import UniformTypeIdentifiers
     private var copiedChange: Int?
 
     func clear() {
+        invalidateMatching()
         generation = UUID()
         busy = false
         ocrSeconds = nil
@@ -111,6 +121,7 @@ import UniformTypeIdentifiers
             reviewed = false
             return
         }
+        invalidateMatching()
         generation = UUID()
         busy = false
         ocrSeconds = nil
@@ -173,10 +184,28 @@ import UniformTypeIdentifiers
         }
     }
 
-    private func applyOCR(_ lines: [OCRLine], thai: Bool, custom: String, rules: [RegexRule]) {
-        let found = lines.compactMap { RedactionBox.detected($0.text, bounds: $0.bounds, custom: custom, rules: rules) }
-        boxes = found + boxes.filter { $0.label == "Manual" }
-        message = "\(found.count) matching regions. " + (thai ? "English + Thai OCR." : "Thai OCR unavailable. Check Thai text manually.")
+    func applyOCR(_ lines: [OCRLine], thai: Bool, custom: String, rules: [RegexRule]) {
+        let token = UUID()
+        matchGeneration = token
+        pendingMatch = (token, lines, thai, custom, rules)
+        matching = true
+        message = "Finding sensitive areas…"
+        guard matchWorker == nil else { return }
+        matchWorker = Task {
+            while let job = pendingMatch {
+                pendingMatch = nil
+                let found = await Task.detached(priority: .userInitiated) {
+                    job.lines.compactMap {
+                        RedactionBox.detected($0.text, bounds: $0.bounds, custom: job.custom, rules: job.rules)
+                    }
+                }.value
+                guard job.token == matchGeneration else { continue }
+                boxes = found + boxes.filter { $0.label == "Manual" }
+                message = "\(found.count) matching regions. " + (job.thai ? "English + Thai OCR." : "Thai OCR unavailable. Check Thai text manually.")
+            }
+            matching = false
+            matchWorker = nil
+        }
     }
 
     func setMask(ids: Set<UUID>? = nil, enabled: Bool) {
@@ -188,7 +217,7 @@ import UniformTypeIdentifiers
     }
 
     func export(copy: Bool) {
-        guard !busy, !original, let image, let data = ImageRedaction.png(image, boxes: boxes, placeholders: placeholders) else {
+        guard !busy, !matching, !original, let image, let data = ImageRedaction.png(image, boxes: boxes, placeholders: placeholders) else {
             message = "Unable to render PNG."
             return
         }
@@ -331,7 +360,7 @@ struct ImageWorkspace: View {
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
     }
 
-    private var ready: Bool { !session.busy && !session.original && session.boxes.contains { $0.enabled } }
+    private var ready: Bool { !session.busy && !session.matching && !session.original && session.boxes.contains { $0.enabled } }
 
     private func open(_ url: URL) {
         session.load(try? Data(contentsOf: url, options: .mappedIfSafe), custom: custom, rules: rules)
@@ -392,7 +421,7 @@ struct ImageWorkspace: View {
             OCRTimingView(session: session).font(.caption).foregroundStyle(.secondary)
                 .help("Time from OCR request to recognition completion, including queue and setup. Excludes masking and preview rendering. Cached results retain the last measured OCR time.")
             HStack {
-                if session.busy { ProgressView().controlSize(.small) }
+                if session.busy || session.matching { ProgressView().controlSize(.small) }
                 Text(session.message).font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 Button("Rescan") { session.scan(custom, rules, forceOCR: true) }.disabled(session.image == nil || session.busy)
