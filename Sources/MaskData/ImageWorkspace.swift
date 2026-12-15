@@ -8,12 +8,20 @@ struct ImageNotice: Equatable {
 }
 
 @MainActor @Observable final class ImageSession {
+    @ObservationIgnored private let decode: @Sendable (ImageInput) async -> CGImage?
+    @ObservationIgnored private let encode: @Sendable (CGImage, [RedactionBox], Bool) async -> Data?
     @ObservationIgnored private let recognize: @Sendable (CGImage) async throws -> ([OCRLine], Bool)
 
     init(recognize: @escaping @Sendable (CGImage) async throws -> ([OCRLine], Bool) = {
         try await OCRService.shared.recognize($0)
+    }, decode: @escaping @Sendable (ImageInput) async -> CGImage? = {
+        await ImageIOService.shared.decode($0)
+    }, encode: @escaping @Sendable (CGImage, [RedactionBox], Bool) async -> Data? = {
+        await ImageIOService.shared.encode($0, boxes: $1, placeholders: $2)
     }) {
         self.recognize = recognize
+        self.decode = decode
+        self.encode = encode
     }
 
     var image: CGImage?
@@ -61,6 +69,7 @@ struct ImageNotice: Equatable {
     var boxes: [RedactionBox] = [] {
         didSet {
             reviewed = false
+            exportRevision = UUID()
             refreshPreview()
             if !restoring && oldValue != boxes {
                 undoStack.append(oldValue)
@@ -69,7 +78,7 @@ struct ImageNotice: Equatable {
             }
         }
     }
-    var placeholders = true { didSet { reviewed = false; refreshPreview() } }
+    var placeholders = true { didSet { reviewed = false; exportRevision = UUID(); refreshPreview() } }
     private var restoring = false
     private var undoStack: [[RedactionBox]] = []
     private var redoStack: [[RedactionBox]] = []
@@ -98,6 +107,13 @@ struct ImageNotice: Equatable {
     var zoom = 1.0
     var notice: ImageNotice?
     var busy = false
+    var loading = false
+    var exporting = false
+    private var loadGeneration = UUID()
+    private var exportRevision = UUID()
+    var canExport: Bool {
+        image != nil && !loading && !exporting && !busy && !matching && !original && boxes.contains { $0.enabled }
+    }
     var ocrSeconds: Double?
     var ocrStartedAt: TimeInterval?
     var reusedOCR = false
@@ -105,6 +121,9 @@ struct ImageNotice: Equatable {
     private var copiedChange: Int?
 
     func clear() {
+        loadGeneration = UUID()
+        exportRevision = UUID()
+        loading = false
         invalidateMatching()
         generation = UUID()
         busy = false
@@ -124,32 +143,52 @@ struct ImageNotice: Equatable {
     }
 
     func load(_ data: Data?, custom: String, rules: [RegexRule]) {
-        guard let data, let decoded = ImageRedaction.decode(data) else {
-            notice = ImageNotice(text: "Cannot load image. Choose a screenshot up to 40 MP and 16,384 px per side.", isError: true)
-            reviewed = false
-            return
-        }
-        invalidateMatching()
-        notice = nil
+        load(.data(data), custom: custom, rules: rules)
+    }
+
+    func loadFile(_ url: URL, custom: String, rules: [RegexRule]) {
+        load(.file(url), custom: custom, rules: rules)
+    }
+
+    private func load(_ source: ImageInput, custom: String, rules: [RegexRule]) {
+        let token = UUID()
+        loadGeneration = token
+        exportRevision = UUID()
         generation = UUID()
+        invalidateMatching()
         busy = false
-        ocrSeconds = nil
-        ocrStartedAt = nil
-        reusedOCR = false
-        image = decoded
-        ocrCache = nil
-        renderedPreview = decoded
-        boxes = []
-        resetHistory()
-        zoom = 1
-        original = false
-        scan(custom, rules)
+        loading = true
+        reviewed = false
+        notice = nil
+        latestCustom = custom
+        latestRules = rules
+        let decode = decode
+        Task {
+            let decoded = await decode(source)
+            guard loadGeneration == token else { return }
+            loading = false
+            guard let decoded else {
+                notice = ImageNotice(text: "Cannot load image. Choose a screenshot up to 40 MP and 16,384 px per side.", isError: true)
+                return
+            }
+            ocrSeconds = nil
+            ocrStartedAt = nil
+            reusedOCR = false
+            image = decoded
+            ocrCache = nil
+            renderedPreview = decoded
+            boxes = []
+            resetHistory()
+            zoom = 1
+            original = false
+            scan(latestCustom, latestRules)
+        }
     }
 
     func scan(_ custom: String, _ rules: [RegexRule], forceOCR: Bool = false) {
-        guard let image else { return }
         latestCustom = custom
         latestRules = rules
+        guard !loading, let image else { return }
         if busy { return }
         if !forceOCR, let ocrCache {
             reusedOCR = true
@@ -217,11 +256,43 @@ struct ImageNotice: Equatable {
         if updated != boxes { boxes = updated }
     }
 
-    func export(copy: Bool) {
-        guard !busy, !matching, !original, let image, let data = ImageRedaction.png(image, boxes: boxes, placeholders: placeholders) else {
-            notice = ImageNotice(text: "Unable to render PNG.", isError: true)
-            return
+    struct ExportSnapshot {
+        let image: CGImage
+        let boxes: [RedactionBox]
+        let placeholders: Bool
+        let revision: UUID
+    }
+
+    private func exportSnapshot() -> ExportSnapshot? {
+        guard canExport, let image else { return nil }
+        return ExportSnapshot(image: image, boxes: boxes, placeholders: placeholders, revision: exportRevision)
+    }
+
+    // Also used by regression tests without opening save/confirmation dialogs.
+    func prepareExport() async -> Data? {
+        guard let snapshot = exportSnapshot() else { return nil }
+        exporting = true
+        defer { exporting = false }
+        return await prepareExport(snapshot)
+    }
+
+    private func prepareExport(_ snapshot: ExportSnapshot) async -> Data? {
+        let data = await encode(snapshot.image, snapshot.boxes, snapshot.placeholders)
+        guard snapshot.revision == exportRevision else {
+            if image != nil && !loading {
+                notice = ImageNotice(text: "Image or masks changed. Copy or export again.", isError: true)
+            }
+            return nil
         }
+        guard let data else {
+            notice = ImageNotice(text: "Unable to render PNG.", isError: true)
+            return nil
+        }
+        return data
+    }
+
+    func export(copy: Bool) {
+        guard canExport else { return }
         let confirmation = NSAlert()
         confirmation.messageText = "Have you reviewed the masked image?"
         confirmation.informativeText = "Check that all customer information and secrets are covered before " + (copy ? "copying the image." : "exporting the image.")
@@ -229,21 +300,40 @@ struct ImageNotice: Equatable {
         confirmation.addButton(withTitle: "Yes")
         confirmation.addButton(withTitle: "No").keyEquivalent = "\u{1b}"
         guard confirmation.runModal() == .alertFirstButtonReturn else { return }
-        if copy {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            guard pasteboard.setData(data, forType: .png) else { notice = ImageNotice(text: "Copy failed.", isError: true); return }
-            copiedChange = pasteboard.changeCount
-            notice = ImageNotice(text: "Redacted PNG copied.")
-        } else {
+        var destination: URL?
+        if !copy {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.png]
             panel.nameFieldStringValue = "Redacted.png"
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            do { try data.write(to: url, options: .atomic); notice = ImageNotice(text: "PNG saved.") }
-            catch { notice = ImageNotice(text: "Could not save PNG.", isError: true) }
+            destination = url
+        }
+        guard let snapshot = exportSnapshot() else { return }
+        exporting = true
+        notice = nil
+        Task {
+            defer { exporting = false }
+            guard let data = await prepareExport(snapshot) else { return }
+            if copy {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                guard pasteboard.setData(data, forType: .png) else {
+                    notice = ImageNotice(text: "Copy failed.", isError: true)
+                    return
+                }
+                copiedChange = pasteboard.changeCount
+                notice = ImageNotice(text: "Redacted PNG copied.")
+            } else if let destination {
+                do {
+                    try await ImageIOService.shared.write(data, to: destination)
+                    if snapshot.revision == exportRevision { notice = ImageNotice(text: "PNG saved.") }
+                } catch {
+                    if snapshot.revision == exportRevision { notice = ImageNotice(text: "Could not save PNG.", isError: true) }
+                }
+            }
         }
     }
+
 }
 
 struct ImageWorkspace: View {
@@ -267,7 +357,7 @@ struct ImageWorkspace: View {
             redo: { session.redo() },
             canRedo: session.canRedo && !session.busy,
             rescan: { session.scan(custom, rules, forceOCR: true) },
-            canRescan: session.image != nil && !session.busy,
+            canRescan: session.image != nil && !session.busy && !session.loading,
             exportPNG: { session.export(copy: false) },
             canExport: ready,
             copyForAI: { session.export(copy: true) },
@@ -389,10 +479,10 @@ struct ImageWorkspace: View {
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
     }
 
-    private var ready: Bool { !session.busy && !session.matching && !session.original && session.boxes.contains { $0.enabled } }
+    private var ready: Bool { session.canExport }
 
     private func open(_ url: URL) {
-        session.load(try? Data(contentsOf: url, options: .mappedIfSafe), custom: custom, rules: rules)
+        session.loadFile(url, custom: custom, rules: rules)
     }
 
     private func openPanel() {
@@ -453,12 +543,14 @@ struct ImageWorkspace: View {
                 .padding(.horizontal, -20)
             }
             HStack {
-                if session.busy || session.matching { ProgressView().controlSize(.small) }
+                if session.busy || session.matching || session.loading || session.exporting { ProgressView().controlSize(.small) }
+                if session.loading { Text("Loading image…").font(.caption).foregroundStyle(.secondary) }
+                if session.exporting { Text("Preparing PNG…").font(.caption).foregroundStyle(.secondary) }
                 OCRTimingView(session: session).font(.caption).foregroundStyle(.secondary)
                     .help("Time from OCR request to recognition completion, including queue and setup. Excludes masking and preview rendering. Cached results retain the last measured OCR time.")
                 Spacer(minLength: 0)
                 Button("Rescan", systemImage: "arrow.clockwise") { session.scan(custom, rules, forceOCR: true) }
-                    .disabled(session.image == nil || session.busy)
+                    .disabled(session.image == nil || session.busy || session.loading)
             }
             if let index = session.boxes.firstIndex(where: { $0.id == selected }) {
                 Text("Selected area (%)").font(.headline)

@@ -84,6 +84,34 @@ struct OCRLine: Sendable {
     }
 }
 
+enum ImageInput: Sendable {
+    case data(Data?)
+    case file(URL)
+}
+
+// A dedicated actor keeps file reading, decoding, bitmap rendering and encoding
+// off the main actor, with one expensive image I/O operation at a time.
+actor ImageIOService {
+    static let shared = ImageIOService()
+
+    func decode(_ source: ImageInput) -> CGImage? {
+        let data: Data?
+        switch source {
+        case .data(let supplied): data = supplied
+        case .file(let url): data = try? Data(contentsOf: url, options: .mappedIfSafe)
+        }
+        return data.flatMap(ImageRedaction.decode)
+    }
+
+    func encode(_ image: CGImage, boxes: [RedactionBox], placeholders: Bool) -> Data? {
+        ImageRedaction.png(image, boxes: boxes, placeholders: placeholders)
+    }
+
+    func write(_ data: Data, to url: URL) throws {
+        try data.write(to: url, options: .atomic)
+    }
+}
+
 enum ImageRedaction {
     static func decode(_ data: Data) -> CGImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),

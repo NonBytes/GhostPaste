@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Move image-file reading, decoding, PNG rendering/encoding and file writing off the UI thread.
+- Show image loading and PNG preparation progress; discard pending results after image/mask changes or Clear.
+
 ## 0.4.1 — 2026-12-16
 
 - Detect mixed Thai and English automatically to avoid missing Thai lines when English has priority.
