@@ -142,8 +142,16 @@ struct ImageNotice: Equatable {
     var reusedOCR = false
     private var generation = UUID()
     private var copiedChange: Int?
+    private var copiedTempFolder: URL?
+
+    private func cleanupCopiedTempFolder() {
+        guard let folder = copiedTempFolder else { return }
+        try? FileManager.default.removeItem(at: folder)
+        copiedTempFolder = nil
+    }
 
     func clear() {
+        cleanupCopiedTempFolder()
         loadGeneration = UUID()
         exportRevision = UUID()
         loading = false
@@ -379,6 +387,27 @@ struct ImageNotice: Equatable {
         }
     }
 
+    private func renderQueuePNGs(to folder: URL, custom: String, rules: [RegexRule], detectNames: Bool) async -> [URL] {
+        let urls = queue
+        let style = maskStyle
+        let decode = decode
+        let recognize = recognize
+        let encode = encode
+        var written: [URL] = []
+        for url in urls {
+            guard let cgImage = await decode(.file(url)),
+                  let lines = try? await recognize(cgImage) else { continue }
+            let detectedBoxes = lines.flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
+            guard let data = await encode(cgImage, detectedBoxes, style) else { continue }
+            let stem = url.deletingPathExtension().lastPathComponent
+            let dest = folder.appendingPathComponent("\(stem)-redacted.png")
+            if (try? await ImageIOService.shared.write(data, to: dest)) != nil {
+                written.append(dest)
+            }
+        }
+        return written
+    }
+
     func exportAll(custom: String, rules: [RegexRule], detectNames: Bool) {
         guard hasQueue, !exporting, !loading else { return }
         guard confirmReviewAlert(
@@ -391,26 +420,44 @@ struct ImageNotice: Equatable {
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
-        let urls = queue
-        let style = maskStyle
-        let decode = decode
-        let recognize = recognize
-        let encode = encode
+        let total = queue.count
         exporting = true
         notice = nil
         Task {
             defer { exporting = false }
-            var saved = 0
-            for url in urls {
-                guard let cgImage = await decode(.file(url)),
-                      let lines = try? await recognize(cgImage) else { continue }
-                let detectedBoxes = lines.flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
-                guard let data = await encode(cgImage, detectedBoxes, style) else { continue }
-                let stem = url.deletingPathExtension().lastPathComponent
-                let dest = folder.appendingPathComponent("\(stem)-redacted.png")
-                if (try? await ImageIOService.shared.write(data, to: dest)) != nil { saved += 1 }
+            let written = await renderQueuePNGs(to: folder, custom: custom, rules: rules, detectNames: detectNames)
+            notice = ImageNotice(text: "Exported \(written.count) of \(total) PNGs.", isError: written.count < total)
+        }
+    }
+
+    func copyAll(custom: String, rules: [RegexRule], detectNames: Bool) {
+        guard hasQueue, !exporting, !loading else { return }
+        guard confirmReviewAlert(
+            "Copy all \(queue.count) images?",
+            "Each image will be scanned locally with your current masking rules and copied to the clipboard as redacted PNG files."
+        ) else { return }
+        cleanupCopiedTempFolder()
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RedactLens-CopyAll-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            notice = ImageNotice(text: "Could not prepare clipboard files: \(error.localizedDescription)", isError: true)
+            return
+        }
+        copiedTempFolder = folder
+        let total = queue.count
+        exporting = true
+        notice = nil
+        Task {
+            defer { exporting = false }
+            let copiedURLs = await renderQueuePNGs(to: folder, custom: custom, rules: rules, detectNames: detectNames)
+            if !copiedURLs.isEmpty {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects(copiedURLs as [NSURL])
+                copiedChange = NSPasteboard.general.changeCount
             }
-            notice = ImageNotice(text: "Exported \(saved) of \(urls.count) PNGs.", isError: saved < urls.count)
+            notice = ImageNotice(text: "Copied \(copiedURLs.count) of \(total) PNGs to clipboard.", isError: copiedURLs.count < total)
         }
     }
 
@@ -475,6 +522,8 @@ struct ImageWorkspace: View {
                                 Image(systemName: "chevron.right")
                             }.disabled(!session.canGoNext).help("Next image")
                             Button("Export All…") { session.exportAll(custom: custom, rules: rules, detectNames: detectNames) }
+                                .disabled(session.exporting || session.loading)
+                            Button("Copy All") { session.copyAll(custom: custom, rules: rules, detectNames: detectNames) }
                                 .disabled(session.exporting || session.loading)
                         }
                         Spacer()

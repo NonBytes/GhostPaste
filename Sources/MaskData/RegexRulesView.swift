@@ -7,6 +7,13 @@ struct RegexRulesView: View {
     @State private var draft = RegexRule(name: "", pattern: "")
     @State private var sample = ""
     @State private var testOutput: String?
+    @State private var selected: Set<UUID> = []
+
+    private func remove(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        rules.removeAll { ids.contains($0.id) }
+        selected.subtract(ids)
+    }
 
     private var validationError: String? {
         if let error = draft.validationError { return error }
@@ -27,6 +34,19 @@ struct RegexRulesView: View {
                 Spacer()
                 Toggle("Save locally", isOn: $saveRulesLocally).toggleStyle(ThemeToggleStyle())
                     .help("Save custom words and regex rules on this Mac across app launches")
+                Menu {
+                    ForEach(RegexRule.presets) { preset in
+                        Button(preset.name) {
+                            guard !rules.contains(where: { $0.kind == preset.kind }) else { return }
+                            rules.append(RegexRule(name: preset.name, pattern: preset.pattern, isEnabled: true))
+                        }
+                        .disabled(rules.contains(where: { $0.kind == preset.kind }))
+                    }
+                } label: {
+                    Label("Add preset", systemImage: "sparkles")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
                 Button("Add rule", systemImage: "curlybraces") {
                     draft = RegexRule(name: "", pattern: "")
                     sample = ""
@@ -36,7 +56,7 @@ struct RegexRulesView: View {
             }
             Text("Custom rules run before words and built-in rules, replacing the full match • Use (?i) for case-insensitive matching")
                 .font(.caption).foregroundStyle(.secondary)
-            Table(rules) {
+            Table(rules, selection: $selected) {
                 TableColumn("Enabled") { rule in
                     Toggle("Enable rule \(rule.name)", isOn: Binding(
                         get: { rules.first { $0.id == rule.id }?.isEnabled ?? false },
@@ -45,10 +65,16 @@ struct RegexRulesView: View {
                         }))
                     .labelsHidden().toggleStyle(ThemeToggleStyle(compact: true))
                 }.width(50)
-                TableColumn("Rule name", value: \.name).width(min: 100, ideal: 130)
+                TableColumn("Rule name") { rule in
+                    Text(rule.name)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }.width(min: 100, ideal: 130)
                 TableColumn("Regex") { rule in
                     Text(rule.pattern).font(.system(.body, design: .monospaced))
                         .lineLimit(2).help(rule.pattern)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 TableColumn("Actions") { rule in
                     HStack(spacing: 14) {
@@ -59,12 +85,13 @@ struct RegexRulesView: View {
                             editing = true
                         } label: { Image(systemName: "pencil") }
                         .accessibilityLabel("Edit rule \(rule.name)")
-                        Button(role: .destructive) { rules.removeAll { $0.id == rule.id } } label: {
+                        Button(role: .destructive) { remove([rule.id]) } label: {
                             Image(systemName: "trash")
                         }.accessibilityLabel("Delete rule \(rule.name)")
                     }.buttonStyle(.borderless)
                 }.width(80)
             }
+            .onDeleteCommand { remove(selected) }
             .overlay {
                 if rules.isEmpty {
                     VStack(spacing: 12) {
@@ -77,8 +104,18 @@ struct RegexRulesView: View {
                     .background(Color.white).padding(.top, 28).allowsHitTesting(false)
                 }
             }
-            Text("Rules stay in memory and run locally • You can still choose whether to mask each detected value")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text("Rules stay in memory and run locally • You can still choose whether to mask each detected value")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(role: .destructive) { remove(selected) } label: {
+                    Label("Delete selected", systemImage: "trash")
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        .frame(width: 130)
+                }
+                .buttonStyle(ActionButtonStyle())
+                .disabled(selected.isEmpty)
+            }
         }
         .padding(20).frame(minWidth: 740, minHeight: 460)
         .background(Theme.background).tint(Theme.blue)

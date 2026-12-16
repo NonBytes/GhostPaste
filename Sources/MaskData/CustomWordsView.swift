@@ -13,7 +13,13 @@ struct CustomWordsView: View {
     @State private var draft = ""
     @State private var errorMessage: String?
     @State private var selected: Set<String> = []
+    @State private var search = ""
     private var words: [WordRow] { CustomWords.values(in: custom).map { WordRow(value: $0) } }
+    private var filteredWords: [WordRow] {
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return words }
+        return words.filter { $0.value.localizedCaseInsensitiveContains(q) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -64,7 +70,8 @@ struct CustomWordsView: View {
                 Label("Exported", systemImage: "checkmark.circle.fill")
                     .font(.caption).foregroundStyle(Theme.green)
             }
-            Table(words, selection: $selected) {
+            SearchField(prompt: "Filter custom words", text: $search)
+            Table(filteredWords, selection: $selected) {
                 TableColumn("Word / value to mask", value: \.value)
                 TableColumn("Actions") { row in
                     HStack(spacing: 14) {

@@ -52,13 +52,64 @@ final class MenuActions {
     var sharedActions: SharedActions?
 }
 
+@MainActor
+@Observable
+final class AppPreferences {
+    var custom = ""
+    var regexRules: [RegexRule] = []
+    var automatic = true
+    var detectNames = false
+    var saveRulesLocally: Bool {
+        didSet {
+            UserDefaults.standard.set(saveRulesLocally, forKey: "saveRulesLocally")
+            if saveRulesLocally {
+                RulesStore.save(custom: custom, rules: regexRules)
+            } else {
+                RulesStore.clear()
+            }
+        }
+    }
+    var lastQuickMaskCount: Int?
+
+    init() {
+        let save = UserDefaults.standard.bool(forKey: "saveRulesLocally")
+        self.saveRulesLocally = save
+        if save {
+            let loaded = RulesStore.load()
+            self.custom = loaded.custom
+            self.regexRules = loaded.rules
+        }
+    }
+
+    @discardableResult
+    func maskClipboard(pasteboard: NSPasteboard = .general) -> Int? {
+        guard let input = pasteboard.string(forType: .string), !input.isEmpty else {
+            lastQuickMaskCount = nil
+            return nil
+        }
+        let result = Masker.mask(
+            input,
+            custom: custom,
+            automatic: automatic,
+            regexRules: regexRules,
+            detectNames: detectNames
+        )
+        pasteboard.clearContents()
+        pasteboard.setString(result.text, forType: .string)
+        let count = result.counts.values.reduce(0, +)
+        lastQuickMaskCount = count
+        return count
+    }
+}
+
 @main
 struct RedactLensApp: App {
     @State private var updater = UpdateChecker()
+    @State private var prefs = AppPreferences()
 
     var body: some Scene {
         WindowGroup("RedactLens") {
-            AppRootView(updater: updater)
+            AppRootView(updater: updater, prefs: prefs)
                 .preferredColorScheme(.light)
         }
         .defaultSize(width: 1380, height: 840)
@@ -114,6 +165,25 @@ struct RedactLensApp: App {
                 .disabled(!(MenuActions.shared.textActions?.canCopyForAI ?? MenuActions.shared.imageActions?.canCopyForAI ?? false))
             }
         }
+        MenuBarExtra("RedactLens", systemImage: "eye.slash.circle") {
+            Button("Mask Clipboard") {
+                prefs.maskClipboard()
+            }
+            if let count = prefs.lastQuickMaskCount {
+                Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
+            }
+            Divider()
+            Button("Show RedactLens") {
+                NSApplication.shared.activate(ignoringOtherApps: true)
+                for window in NSApplication.shared.windows where window.canBecomeMain {
+                    window.makeKeyAndOrderFront(nil)
+                }
+            }
+            Divider()
+            Button("Quit RedactLens") {
+                NSApplication.shared.terminate(nil)
+            }
+        }
     }
 }
 
@@ -122,11 +192,12 @@ struct RedactLensApp: App {
 // instead of a frozen window while OCRService.prepare() pays that cost once.
 struct AppRootView: View {
     let updater: UpdateChecker
+    let prefs: AppPreferences
     @State private var ready = false
 
     var body: some View {
         ZStack {
-            ContentView(updater: updater)
+            ContentView(updater: updater, prefs: prefs)
                 .opacity(ready ? 1 : 0)
             if !ready {
                 SplashView()
@@ -158,23 +229,19 @@ struct SplashView: View {
 
 struct ContentView: View {
     let updater: UpdateChecker
+    @Bindable var prefs: AppPreferences
     @State private var source = ""
-    @State private var custom = ""
     @State private var wordsWindow: NSWindow?
     @State private var regexWindow: NSWindow?
     @State private var textWindow: NSWindow?
     @State private var editedOutput: String?
-    @State private var regexRules: [RegexRule] = []
-    @State private var automatic = true
-    @State private var detectNames = false
-    @AppStorage("saveRulesLocally") private var saveRulesLocally = false
     @State private var copied = false
     @State private var clipboardChange: Int?
     @State private var excluded: Set<String> = []
     @State private var masking = TextMaskSession()
     private var result: MaskResult { masking.result }
     private var maskInput: TextMaskInput {
-        .init(source: source, custom: custom, automatic: automatic, excluded: excluded, rules: regexRules, detectNames: detectNames)
+        .init(source: source, custom: prefs.custom, automatic: prefs.automatic, excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames)
     }
 
     @State private var imageMode = false
@@ -205,38 +272,29 @@ struct ContentView: View {
                 .overlay(Rectangle().frame(height: 1).foregroundStyle(Theme.border), alignment: .bottom)
             }
             if imageMode {
-                ImageWorkspace(session: session, imageMode: $imageMode, detectNames: $detectNames,
-                               custom: custom, rules: regexRules,
+                ImageWorkspace(session: session, imageMode: $imageMode, detectNames: $prefs.detectNames,
+                               custom: prefs.custom, rules: prefs.regexRules,
                                words: openWordsWindow, regex: openRegexWindow)
             } else {
                 textWorkspace
             }
         }.background(Theme.background)
         .onAppear {
-            if saveRulesLocally {
-                let loaded = RulesStore.load()
-                if custom.isEmpty && !loaded.custom.isEmpty { custom = loaded.custom }
-                if regexRules.isEmpty && !loaded.rules.isEmpty { regexRules = loaded.rules }
-            }
             masking.update(maskInput)
             scrollSync.isEnabled = syncTextScroll
         }
         .onChange(of: syncTextScroll) { scrollSync.isEnabled = syncTextScroll }
         .onChange(of: maskInput) { masking.update(maskInput) }
-        .onChange(of: custom) {
-            session.scan(custom, regexRules, detectNames: detectNames)
-            if saveRulesLocally { RulesStore.save(custom: custom, rules: regexRules) }
+        .onChange(of: prefs.custom) {
+            session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+            if prefs.saveRulesLocally { RulesStore.save(custom: prefs.custom, rules: prefs.regexRules) }
         }
-        .onChange(of: regexRules) {
-            session.scan(custom, regexRules, detectNames: detectNames)
-            if saveRulesLocally { RulesStore.save(custom: custom, rules: regexRules) }
+        .onChange(of: prefs.regexRules) {
+            session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+            if prefs.saveRulesLocally { RulesStore.save(custom: prefs.custom, rules: prefs.regexRules) }
         }
-        .onChange(of: detectNames) {
-            session.scan(custom, regexRules, detectNames: detectNames)
-        }
-        .onChange(of: saveRulesLocally) {
-            if saveRulesLocally { RulesStore.save(custom: custom, rules: regexRules) }
-            else { RulesStore.clear() }
+        .onChange(of: prefs.detectNames) {
+            session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
         }
         .onChange(of: imageMode) {
             if imageMode { MenuActions.shared.textActions = nil }
@@ -259,7 +317,7 @@ struct ContentView: View {
                 Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
                 summary("Masked values", value: "\(result.counts.values.reduce(0, +)) values")
                 Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
-                summary("Automatic detection", value: automatic ? "Enabled" : "Disabled")
+                summary("Automatic detection", value: prefs.automatic ? "Enabled" : "Disabled")
             }
             .padding(.vertical, 16)
             .foregroundStyle(.white)
@@ -292,7 +350,7 @@ struct ContentView: View {
                         .accessibilityLabel("Expand and edit text")
                     }.frame(height: 36)
                     MaskablePreviewText(result: result, editedOutput: editedOutput, scrollSync: scrollSync, syncRole: .right) { selected in
-                        custom = CustomWords.merging(selected, into: custom)
+                        prefs.custom = CustomWords.merging(selected, into: prefs.custom)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
@@ -304,9 +362,9 @@ struct ContentView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    Toggle("Auto-detect personal data & secrets", isOn: $automatic)
+                    Toggle("Auto-detect personal data & secrets", isOn: $prefs.automatic)
                         .toggleStyle(ThemeToggleStyle())
-                    Toggle("Detect names & orgs (on-device)", isOn: $detectNames)
+                    Toggle("Detect names & orgs (on-device)", isOn: $prefs.detectNames)
                         .toggleStyle(ThemeToggleStyle())
                     Toggle("Sync scroll", isOn: $syncTextScroll)
                         .toggleStyle(ThemeToggleStyle())
@@ -316,7 +374,7 @@ struct ContentView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Custom masking").font(.headline)
-                        Text("\(CustomWords.values(in: custom).count) words • Customer names, companies, addresses, or other values")
+                        Text("\(CustomWords.values(in: prefs.custom).count) words • Customer names, companies, addresses, or other values")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -340,7 +398,7 @@ struct ContentView: View {
                 Button("Clear data", systemImage: "trash", role: .destructive) {
                     session.clear()
                     source = ""
-                    custom = ""
+                    prefs.custom = ""
                     editedOutput = nil
                     excluded.removeAll()
                     copied = false
@@ -367,10 +425,10 @@ struct ContentView: View {
         .background(Theme.background)
         .tint(Theme.blue)
         .onChange(of: source) { copied = false; editedOutput = nil }
-        .onChange(of: custom) { copied = false; editedOutput = nil }
-        .onChange(of: regexRules) { copied = false; editedOutput = nil }
-        .onChange(of: automatic) { copied = false; editedOutput = nil }
-        .onChange(of: detectNames) { copied = false; editedOutput = nil }
+        .onChange(of: prefs.custom) { copied = false; editedOutput = nil }
+        .onChange(of: prefs.regexRules) { copied = false; editedOutput = nil }
+        .onChange(of: prefs.automatic) { copied = false; editedOutput = nil }
+        .onChange(of: prefs.detectNames) { copied = false; editedOutput = nil }
         .onChange(of: excluded) { copied = false; editedOutput = nil }
     }
 
@@ -398,9 +456,9 @@ struct ContentView: View {
         }
         let base = result.text
         let originalSource = source
-        let originalCustom = custom
-        let originalRules = regexRules
-        let originalAutomatic = automatic
+        let originalCustom = prefs.custom
+        let originalRules = prefs.regexRules
+        let originalAutomatic = prefs.automatic
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 800),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
@@ -409,10 +467,10 @@ struct ContentView: View {
         window.contentMinSize = NSSize(width: 1060, height: 560)
         window.contentViewController = NSHostingController(rootView: ExpandedTextEditor(
             initialText: editedOutput ?? base,
-            source: $source, custom: $custom, automatic: $automatic, rules: $regexRules, excluded: $excluded,
+            source: $source, custom: $prefs.custom, automatic: $prefs.automatic, rules: $prefs.regexRules, excluded: $excluded,
             apply: { text in
-                guard source == originalSource, custom == originalCustom,
-                      regexRules == originalRules, automatic == originalAutomatic else { return false }
+                guard source == originalSource, prefs.custom == originalCustom,
+                      prefs.regexRules == originalRules, prefs.automatic == originalAutomatic else { return false }
                 editedOutput = text
                 copied = false
                 return true
@@ -440,7 +498,7 @@ struct ContentView: View {
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 740, height: 460)
         window.contentViewController = NSHostingController(rootView:
-            RegexRulesView(rules: $regexRules, saveRulesLocally: $saveRulesLocally).preferredColorScheme(.light))
+            RegexRulesView(rules: $prefs.regexRules, saveRulesLocally: $prefs.saveRulesLocally).preferredColorScheme(.light))
         window.center()
         window.makeKeyAndOrderFront(nil)
         regexWindow = window
@@ -458,7 +516,7 @@ struct ContentView: View {
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 620, height: 420)
         window.contentViewController = NSHostingController(rootView:
-            CustomWordsView(custom: $custom, saveRulesLocally: $saveRulesLocally).preferredColorScheme(.light))
+            CustomWordsView(custom: $prefs.custom, saveRulesLocally: $prefs.saveRulesLocally).preferredColorScheme(.light))
         window.center()
         window.makeKeyAndOrderFront(nil)
         wordsWindow = window
@@ -475,7 +533,7 @@ struct ContentView: View {
 
     private func editor(_ binding: Binding<String>) -> some View {
         HighlightedTextEditor(text: binding, replacements: [], fontSize: 13, scrollSync: scrollSync, syncRole: .left) { selected in
-            custom = CustomWords.merging(selected, into: custom)
+            prefs.custom = CustomWords.merging(selected, into: prefs.custom)
         }
         .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -520,6 +578,35 @@ struct ThemeToggleStyle: ToggleStyle {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+struct SearchField: View {
+    let prompt: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .font(.callout)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border, lineWidth: 1))
     }
 }
 

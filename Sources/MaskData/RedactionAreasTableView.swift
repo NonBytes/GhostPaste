@@ -3,7 +3,22 @@ import SwiftUI
 struct RedactionAreasTableView: View {
     @Bindable var session: ImageSession
     @State private var selection: Set<UUID> = []
+    @State private var search = ""
     @Environment(\.dismiss) private var dismiss
+
+    private var filteredBoxes: [RedactionBox] {
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return session.boxes }
+        let labels = RedactionBox.placeholderLabels(for: session.boxes)
+        return session.boxes.enumerated().compactMap { index, box in
+            let output = session.maskStyle == .placeholder ? labels[index] : session.maskStyle.rawValue
+            let text = box.originalText.isEmpty ? "Manual area" : box.originalText
+            let matches = box.label.localizedCaseInsensitiveContains(q)
+                || text.localizedCaseInsensitiveContains(q)
+                || output.localizedCaseInsensitiveContains(q)
+            return matches ? box : nil
+        }
+    }
 
     private var selectedAreas: [RedactionBox] { session.boxes.filter { selection.contains($0.id) } }
     private var allMasked: Bool { !session.boxes.isEmpty && session.boxes.allSatisfy(\.enabled) }
@@ -26,7 +41,8 @@ struct RedactionAreasTableView: View {
                     session.setMask(enabled: !allMasked)
                 }.buttonStyle(ActionButtonStyle()).disabled(session.boxes.isEmpty)
             }
-            Table(session.boxes, selection: $selection) {
+            SearchField(prompt: "Filter redaction areas", text: $search)
+            Table(filteredBoxes, selection: $selection) {
                 TableColumn("Type") { area in
                     Text(area.label.uppercased()).font(.system(size: 10, weight: .bold))
                         .foregroundStyle(MaskColors.color(at: rowIndices[area.id] ?? 0))

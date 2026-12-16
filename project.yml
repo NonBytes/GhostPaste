@@ -14,8 +14,8 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: local.maskdata.app
       PRODUCT_MODULE_NAME: MaskData
-      MARKETING_VERSION: "0.5.3"
-      CURRENT_PROJECT_VERSION: "0.5.3"
+      MARKETING_VERSION: "0.5.4"
+      CURRENT_PROJECT_VERSION: "0.5.4"
       INFOPLIST_FILE: Config/App.plist
   MaskDataTests:
     type: bundle.unit-test

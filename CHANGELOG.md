@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.4 — 2026-12-16
+
+- Add one-click **Add preset** menu in **Regex Rules** (`CONFIG_ENV`, `CREDIT_CARD`, `UUID`, `BANK_ACCT`), plus full-row selection and **Delete selected** / `Delete` key support.
+- Add **Search / Filter** bars (`SearchField`) to **Manage masking words**, **Detected values**, and **Redaction areas** tables.
+- Add **Copy All** button for multi-image queues to copy all redacted PNG files to the clipboard in one step.
+- Add **RedactLens** macOS menu bar item (`MenuBarExtra`) with **Mask Clipboard** using the active masking rules.
+
 ## 0.5.3 — 2026-12-16
 
 - Add bidirectional proportional scroll sync (`Sync scroll` toggle) between **Original text** and **Text for AI**.

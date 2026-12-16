@@ -17,4 +17,11 @@ struct RegexRule: Identifiable, Equatable, Codable, Sendable {
         catch { return "Invalid regex: \(error.localizedDescription)" }
         return nil
     }
+
+    static let presets: [RegexRule] = [
+        RegexRule(name: "CONFIG_ENV", pattern: #"(?im)^[A-Z0-9_]*(?:HOST|SERVER|DB_NAME|USERNAME|USER|HOSPCODE|CLIENT_ID|TENANT_ID)\s*=\s*\S+"#),
+        RegexRule(name: "CREDIT_CARD", pattern: #"(?<![A-Za-z0-9])(?:\d[ -]?){13,16}(?![A-Za-z0-9])"#),
+        RegexRule(name: "UUID", pattern: #"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"#),
+        RegexRule(name: "BANK_ACCT", pattern: #"(?<![A-Za-z0-9])\d{3}[ -]?\d[ -]?\d{5}[ -]?\d(?![A-Za-z0-9])"#)
+    ]
 }

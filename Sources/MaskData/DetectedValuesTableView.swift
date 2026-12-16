@@ -4,7 +4,18 @@ struct DetectedValuesTableView: View {
     let replacements: [MaskReplacement]
     @Binding var excluded: Set<String>
     @State private var selection: Set<String> = []
+    @State private var search = ""
     @Environment(\.dismiss) private var dismiss
+
+    private var filteredReplacements: [MaskReplacement] {
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return replacements }
+        return replacements.filter {
+            $0.kind.localizedCaseInsensitiveContains(q)
+            || $0.original.localizedCaseInsensitiveContains(q)
+            || $0.replacement.localizedCaseInsensitiveContains(q)
+        }
+    }
 
     private var allMasked: Bool {
         !replacements.isEmpty && replacements.allSatisfy { !excluded.contains($0.id) }
@@ -43,7 +54,8 @@ struct DetectedValuesTableView: View {
                     .accessibilityLabel(allMasked ? "Unmask all values" : "Mask all values")
                 }
             }
-            Table(replacements, selection: $selection) {
+            SearchField(prompt: "Filter detected values", text: $search)
+            Table(filteredReplacements, selection: $selection) {
                 TableColumn("Type") { entry in
                     let color = colors[entry.id] ?? Theme.blue
                     Text(entry.kind)
