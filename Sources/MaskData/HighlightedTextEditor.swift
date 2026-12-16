@@ -1,6 +1,60 @@
 import SwiftUI
 import AppKit
 
+enum ScrollSyncRole {
+    case left
+    case right
+}
+
+@MainActor
+final class ScrollSyncCoordinator: NSObject {
+    weak var left: NSScrollView?
+    weak var right: NSScrollView?
+    var isEnabled = true
+    private var syncing = false
+
+    static func syncedY(sourceOffset: CGFloat, sourceMax: CGFloat, targetMax: CGFloat) -> CGFloat {
+        guard sourceMax > 0, targetMax > 0 else { return 0 }
+        let fraction = min(1, max(0, sourceOffset / sourceMax))
+        return fraction * targetMax
+    }
+
+    func attach(_ scroll: NSScrollView, role: ScrollSyncRole) {
+        let alreadyAttached = (role == .left && left === scroll) || (role == .right && right === scroll)
+        switch role {
+        case .left: left = scroll
+        case .right: right = scroll
+        }
+        guard !alreadyAttached else { return }
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(boundsChanged(_:)),
+            name: NSView.boundsDidChangeNotification,
+            object: scroll.contentView
+        )
+    }
+
+    @objc private func boundsChanged(_ notification: Notification) {
+        guard isEnabled, !syncing, let clip = notification.object as? NSClipView,
+              let source = clip.enclosingScrollView else { return }
+        let target: NSScrollView?
+        if source === left { target = right }
+        else if source === right { target = left }
+        else { return }
+        guard let target, let sourceDoc = source.documentView, let targetDoc = target.documentView else { return }
+        syncing = true
+        defer { syncing = false }
+        let sourceMax = max(0, sourceDoc.bounds.height - clip.bounds.height)
+        let targetMax = max(0, targetDoc.bounds.height - target.contentView.bounds.height)
+        let nextY = Self.syncedY(sourceOffset: clip.bounds.origin.y, sourceMax: sourceMax, targetMax: targetMax)
+        if abs(target.contentView.bounds.origin.y - nextY) > 0.5 {
+            target.contentView.scroll(to: NSPoint(x: target.contentView.bounds.origin.x, y: nextY))
+            target.reflectScrolledClipView(target.contentView)
+        }
+    }
+}
+
 final class MaskingNSTextView: NSTextView {
     var onMaskSelection: ((String) -> Void)?
 
@@ -45,6 +99,11 @@ final class MaskingNSTextView: NSTextView {
     }
 }
 
+func clampedTextSelections(_ selections: [NSValue], maxLength: Int) -> [NSValue] {
+    let valid = selections.filter { NSMaxRange($0.rangeValue) <= maxLength }
+    return valid.isEmpty ? [NSValue(range: NSRange(location: 0, length: 0))] : valid
+}
+
 private func applyPlaceholderHighlights(to storage: NSMutableAttributedString, text: String,
                                         replacements: [MaskReplacement], fontSize: CGFloat, weight: NSFont.Weight) {
     let ns = text as NSString
@@ -69,25 +128,41 @@ private func applyPlaceholderHighlights(to storage: NSMutableAttributedString, t
 struct MaskablePreviewText: NSViewRepresentable {
     let result: MaskResult
     let editedOutput: String?
+    var scrollSync: ScrollSyncCoordinator? = nil
+    var syncRole: ScrollSyncRole = .right
     let onMaskSelection: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
         let (scroll, textView) = MaskingNSTextView.scrollable(inset: 12)
         textView.isEditable = false
         textView.isSelectable = true
         textView.drawsBackground = false
+        scrollSync?.attach(scroll, role: syncRole)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        scrollSync?.attach(scroll, role: syncRole)
         guard let textView = scroll.documentView as? MaskingNSTextView else { return }
         textView.onMaskSelection = onMaskSelection
+        let key = Coordinator.Key(text: result.text, masked: result.replacements.map(\.isMasked), edited: editedOutput)
+        guard context.coordinator.lastKey != key else { return }
+        context.coordinator.lastKey = key
         let next = buildAttributedString()
-        if textView.attributedString() != next {
-            let selections = textView.selectedRanges
-            textView.textStorage?.setAttributedString(next)
-            textView.selectedRanges = selections.filter { NSMaxRange($0.rangeValue) <= next.length }
+        let selections = textView.selectedRanges
+        textView.textStorage?.setAttributedString(next)
+        textView.selectedRanges = clampedTextSelections(selections, maxLength: next.length)
+    }
+
+    final class Coordinator {
+        struct Key: Equatable {
+            let text: String
+            let masked: [Bool]
+            let edited: String?
         }
+        var lastKey: Key?
     }
 
     private func buildAttributedString() -> NSAttributedString {
@@ -131,6 +206,8 @@ struct HighlightedTextEditor: NSViewRepresentable {
     @Binding var text: String
     let replacements: [MaskReplacement]
     let fontSize: Double
+    var scrollSync: ScrollSyncCoordinator? = nil
+    var syncRole: ScrollSyncRole = .left
     var onMaskSelection: ((String) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
@@ -144,18 +221,19 @@ struct HighlightedTextEditor: NSViewRepresentable {
         editor.isAutomaticSpellingCorrectionEnabled = false
         editor.isAutomaticTextReplacementEnabled = false
         editor.backgroundColor = .white
+        scrollSync?.attach(scroll, role: syncRole)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        scrollSync?.attach(scroll, role: syncRole)
         let editor = scroll.documentView as! MaskingNSTextView
         editor.onMaskSelection = onMaskSelection
         if editor.string != text {
             let selections = editor.selectedRanges
             editor.string = text
-            let length = (text as NSString).length
-            editor.selectedRanges = selections.filter { NSMaxRange($0.rangeValue) <= length }
+            editor.selectedRanges = clampedTextSelections(selections, maxLength: (text as NSString).length)
         }
         context.coordinator.highlight(editor)
     }

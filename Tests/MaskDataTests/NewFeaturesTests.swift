@@ -88,3 +88,17 @@ import Foundation
     let prereleaseJSON = Data(#"{"tag_name":"v0.6.0-rc1","html_url":"https://github.com/NonBytes/RedactLens/releases/tag/v0.6.0-rc1","draft":false,"prerelease":true}"#.utf8)
     #expect(UpdateChecker.parseUpdate(from: prereleaseJSON, currentVersion: "0.5.1") == nil)
 }
+
+@MainActor @Test func scrollSyncMapsProportionalOffsetsSafely() {
+    #expect(ScrollSyncCoordinator.syncedY(sourceOffset: 0, sourceMax: 400, targetMax: 200) == 0)
+    #expect(ScrollSyncCoordinator.syncedY(sourceOffset: 200, sourceMax: 400, targetMax: 200) == 100)
+    #expect(ScrollSyncCoordinator.syncedY(sourceOffset: 400, sourceMax: 400, targetMax: 200) == 200)
+    #expect(ScrollSyncCoordinator.syncedY(sourceOffset: 50, sourceMax: 0, targetMax: 200) == 0)
+}
+
+@Test func clampedTextSelectionsNeverReturnsEmptyArray() {
+    let stale = [NSValue(range: NSRange(location: 25, length: 10))]
+    let cleared = clampedTextSelections(stale, maxLength: 0)
+    #expect(cleared.count == 1)
+    #expect(cleared[0].rangeValue == NSRange(location: 0, length: 0))
+}

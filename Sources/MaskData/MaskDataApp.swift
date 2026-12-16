@@ -179,6 +179,8 @@ struct ContentView: View {
 
     @State private var imageMode = false
     @State private var session = ImageSession()
+    @State private var scrollSync = ScrollSyncCoordinator()
+    @AppStorage("syncTextScroll") private var syncTextScroll = true
 
     var body: some View {
         MenuActions.shared.sharedActions = SharedActions(manageWords: openWordsWindow, regexRules: openRegexWindow)
@@ -217,7 +219,9 @@ struct ContentView: View {
                 if regexRules.isEmpty && !loaded.rules.isEmpty { regexRules = loaded.rules }
             }
             masking.update(maskInput)
+            scrollSync.isEnabled = syncTextScroll
         }
+        .onChange(of: syncTextScroll) { scrollSync.isEnabled = syncTextScroll }
         .onChange(of: maskInput) { masking.update(maskInput) }
         .onChange(of: custom) {
             session.scan(custom, regexRules, detectNames: detectNames)
@@ -287,7 +291,7 @@ struct ContentView: View {
                         .help("Expand and edit text")
                         .accessibilityLabel("Expand and edit text")
                     }.frame(height: 36)
-                    MaskablePreviewText(result: result, editedOutput: editedOutput) { selected in
+                    MaskablePreviewText(result: result, editedOutput: editedOutput, scrollSync: scrollSync, syncRole: .right) { selected in
                         custom = CustomWords.merging(selected, into: custom)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -303,6 +307,8 @@ struct ContentView: View {
                     Toggle("Auto-detect personal data & secrets", isOn: $automatic)
                         .toggleStyle(ThemeToggleStyle())
                     Toggle("Detect names & orgs (on-device)", isOn: $detectNames)
+                        .toggleStyle(ThemeToggleStyle())
+                    Toggle("Sync scroll", isOn: $syncTextScroll)
                         .toggleStyle(ThemeToggleStyle())
                 }
                 Text("Email • Thai phone • ID • Long numbers • IP • URL / Domain • Token / Password / API key")
@@ -468,7 +474,7 @@ struct ContentView: View {
     }
 
     private func editor(_ binding: Binding<String>) -> some View {
-        HighlightedTextEditor(text: binding, replacements: [], fontSize: 13) { selected in
+        HighlightedTextEditor(text: binding, replacements: [], fontSize: 13, scrollSync: scrollSync, syncRole: .left) { selected in
             custom = CustomWords.merging(selected, into: custom)
         }
         .background(Color.white, in: RoundedRectangle(cornerRadius: 10))

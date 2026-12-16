@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3 — 2026-12-16
+
+- Add bidirectional proportional scroll sync (`Sync scroll` toggle) between **Original text** and **Text for AI**.
+- Fix an AppKit `NSSelectionArray` crash when clicking **Clear data** while text was selected or the cursor was inside the editor.
+
 ## 0.5.2 — 2026-12-16
 
 - Check GitHub Releases for newer versions on launch (silently) and via **RedactLens → Check for Updates…**, with a dismissible update banner and centered dialog linking directly to the latest GitHub Release.
