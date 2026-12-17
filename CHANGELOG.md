@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2026-12-17
+
+- Add configurable **Global Hotkey** (`Off`, `⌃⌥M`, `⌃⇧M`, `⌥⇧M`, `⌘⌥M`) and **Undo Last Quick Mask** in the Menu Bar item, supporting both **Text** and **Image** (PNG/TIFF OCR + redaction) clipboard contents.
+- Add **PDF Redaction**: open `.pdf` documents to render and redact pages sequentially in the queue, and export redacted pages back as a multi-page `.pdf` via **Export PDF…**.
+- Add **Import / Export Rules Profile (`.json`)** under **Actions** to back up and share Custom Words and Regex Rules in a single file.
+- Support **multi-file Drag & Drop** onto the Dock icon (including cold launch) and anywhere on the app window for images and PDFs.
+
 ## 0.5.7 — 2026-12-17
 
 - Detect wrapped secrets and URLs across adjacent lines in Image mode (`OCRLine.areAdjacent`, `detectedBoxes`) with per-line redaction boxes so surrounding non-sensitive text stays unmasked, and across newlines in Text mode / Mask Clipboard (`Masker.extendedWrappedRange`).
