@@ -96,7 +96,6 @@ struct EditablePlaceholderBar: View {
                     Text(isMasked ? (displayText ?? placeholder) : "Keep original")
                         .font(.system(.callout, design: .monospaced).weight(.semibold))
                         .foregroundStyle(isMasked ? color : .secondary)
-                        .textSelection(.enabled)
                     Spacer(minLength: 4)
                     if canEdit {
                         Button { beginEdit() } label: {
@@ -114,6 +113,10 @@ struct EditablePlaceholderBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
                 .background(isMasked ? color.opacity(0.08) : Color.gray.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(RoundedRectangle(cornerRadius: 7))
+                .onTapGesture(count: 2) {
+                    if canEdit { beginEdit() }
+                }
             }
         }
         .onChange(of: canEdit) { _, editable in
@@ -127,7 +130,10 @@ struct EditablePlaceholderBar: View {
         if inner.hasSuffix("]") { inner.removeLast() }
         draft = inner
         editing = true
-        focused = true
+        Task { @MainActor in
+            await Task.yield()
+            focused = true
+        }
     }
 
     private func commitEdit() {
