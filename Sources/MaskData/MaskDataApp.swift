@@ -1020,12 +1020,11 @@ struct ContentView: View {
                                     .onChange(of: textFindQuery) { _, newValue in
                                         findMatchStatus = scrollSync.findText(newValue, forward: true)
                                     }
-                                if !textFindQuery.isEmpty {
-                                    Text("\(findMatchStatus.current)/\(findMatchStatus.total)")
-                                        .font(.caption.monospacedDigit().weight(.medium))
-                                        .foregroundStyle(findMatchStatus.total > 0 ? Theme.blue : .secondary)
-                                        .frame(minWidth: 32)
-                                }
+                                Text(textFindQuery.isEmpty ? "" : "\(findMatchStatus.current)/\(findMatchStatus.total)")
+                                    .font(.caption.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(findMatchStatus.total > 0 ? Theme.blue : .secondary)
+                                    .lineLimit(1)
+                                    .frame(width: 48, alignment: .trailing)
                                 Button {
                                     findMatchStatus = scrollSync.findText(textFindQuery, forward: false)
                                 } label: {
