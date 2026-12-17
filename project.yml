@@ -7,7 +7,7 @@ settings:
   GENERATE_INFOPLIST_FILE: YES
   CODE_SIGN_IDENTITY: "-"
 targets:
-  RedactLens:
+  GhostPaste:
     type: application
     platform: macOS
     sources: [Sources/MaskData, Assets]
@@ -24,11 +24,11 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: local.maskdata.app.tests
     dependencies:
-      - target: RedactLens
+      - target: GhostPaste
 schemes:
-  RedactLens:
+  GhostPaste:
     build:
       targets:
-        RedactLens: all
+        GhostPaste: all
     test:
       targets: [MaskDataTests]

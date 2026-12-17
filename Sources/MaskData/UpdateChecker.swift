@@ -72,7 +72,7 @@ struct AppUpdateInfo: Equatable, Sendable {
         switch outcome {
         case .update(let info):
             if presentDialog(
-                title: "RedactLens \(info.version) is available",
+                title: "GhostPaste \(info.version) is available",
                 message: "You are currently using version \(Self.currentVersion).\nDownload the latest release from GitHub.",
                 primaryTitle: "Open GitHub Release",
                 secondaryTitle: "Later"
@@ -82,7 +82,7 @@ struct AppUpdateInfo: Equatable, Sendable {
         case .upToDate:
             presentDialog(
                 title: "You're up to date",
-                message: "RedactLens \(Self.currentVersion) is the latest version.",
+                message: "GhostPaste \(Self.currentVersion) is the latest version.",
                 primaryTitle: "OK",
                 secondaryTitle: nil
             )

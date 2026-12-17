@@ -1,11 +1,11 @@
-# RedactLens
+# GhostPaste
 
-<img src="Assets/readme-preview.png" alt="RedactLens Image mode" width="900">
+<img src="Assets/readme-preview.png" alt="GhostPaste Image mode" width="900">
 
 <details>
 <summary>Text mode preview</summary>
 
-<img src="Assets/readme-text-preview.png" alt="RedactLens Text mode" width="900">
+<img src="Assets/readme-text-preview.png" alt="GhostPaste Text mode" width="900">
 
 </details>
 
@@ -18,11 +18,11 @@ Offline macOS SwiftUI app to mask customer data and secrets in text, screenshots
 - **Custom words, regex presets & JSON profiles** — exact-match word lists (`.txt`/`.text`), ICU regex rules with one-click presets (`CONFIG_ENV`, `CREDIT_CARD`, `UUID`, `BANK_ACCT`), **Import / Export Rules Profile (`.json`)**, and opt-in local persistence (`Save locally`).
 - **On-device OCR, PDF redaction & mask styles** — Apple Vision Accurate OCR (English/Thai, 2x upscaling for screenshots `<= 1600 px`), `Placeholder` / `Solid black` / `Blur` / `Pixelate` styles, click-to-select with move and corner-resize handles, multi-image & multi-page `.pdf` queues (**Export All…**, **Copy All**, **Export PDF…**), and multi-file Drag & Drop onto the window or Dock icon.
 - **Menu Bar Quick Mask** — mask **text or images** directly in your clipboard from the Menu Bar (`eye.slash.circle`) or a configurable **Global Hotkey** (`⌃⌥M`, `⌃⇧M`, `⌥⇧M`, `⌘⌥M`), with **Undo Last Quick Mask**.
-- **Offline-first** — all redaction stays in process memory with zero analytics; the app only checks GitHub Releases for newer versions (or manually via **RedactLens → Check for Updates…**).
+- **Offline-first** — all redaction stays in process memory with zero analytics; the app only checks GitHub Releases for newer versions (or manually via **GhostPaste → Check for Updates…**).
 
 ## Download
 
-Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://github.com/NonBytes/RedactLens/releases), unzip, and move `RedactLens.app` to Applications.
+Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://github.com/NonBytes/RedactLens/releases), unzip, and move `GhostPaste.app` to Applications.
 
 > Prebuilt releases are ad-hoc signed (not notarized); approve once in **System Settings → Privacy & Security** if Gatekeeper prompts.
 
@@ -51,7 +51,7 @@ Requires Xcode (**Swift 6.0+**), macOS 14+, and `xcodegen` (only if regenerating
 
 ```sh
 swift test                    # run unit tests (--disable-sandbox if needed)
-zsh scripts/build-app.sh      # build ad-hoc signed dist/RedactLens.app
+zsh scripts/build-app.sh      # build ad-hoc signed dist/GhostPaste.app
 open MaskData.xcodeproj       # or build & run in Xcode (⌘R / ⌘U)
 ```
 

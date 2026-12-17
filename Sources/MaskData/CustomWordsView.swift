@@ -131,7 +131,7 @@ struct CustomWordsView: View {
         .sheet(isPresented: $editing) { wordEditor }
         .onChange(of: custom) { exported = false }
         .fileExporter(isPresented: $exporting, document: exportDocument,
-                      contentType: .plainText, defaultFilename: "RedactLens-words.txt") { result in
+                      contentType: .plainText, defaultFilename: "GhostPaste-words.txt") { result in
             switch result {
             case .success: exported = true
             case .failure(let error): errorMessage = error.localizedDescription

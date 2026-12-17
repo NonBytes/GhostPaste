@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIconFile</key>
-	<string>RedactLens.icns</string>
+	<string>GhostPaste.icns</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

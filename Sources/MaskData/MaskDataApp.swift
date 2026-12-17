@@ -4,10 +4,10 @@ import ServiceManagement
 
 enum Theme {
     static let sidebarWidth: CGFloat = 340
-    static let blue = Color(red: 0, green: 0.48, blue: 1)
+    static let blue = Color(red: 0.34, green: 0.29, blue: 0.94)
     static let green = Color(red: 0.16, green: 0.67, blue: 0.28)
-    static let background = Color(red: 0.96, green: 0.96, blue: 0.97)
-    static let border = Color(red: 0.85, green: 0.85, blue: 0.87)
+    static let background = Color(red: 0.96, green: 0.965, blue: 0.98)
+    static let border = Color(red: 0.84, green: 0.84, blue: 0.89)
 }
 
 // Backs the Actions menu: ContentView/ImageWorkspace publish the current
@@ -267,7 +267,7 @@ final class AppPreferences {
     func exportRulesProfile() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "RedactLens-Profile.json"
+        panel.nameFieldStringValue = "GhostPaste-Profile.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard let data = try? RulesStore.exportProfileData(custom: custom, rules: regexRules) else { return }
         try? data.write(to: url, options: .atomic)
@@ -364,14 +364,14 @@ struct RedactLensApp: App {
     @State private var prefs = AppPreferences()
 
     var body: some Scene {
-        WindowGroup("RedactLens", id: "main") {
+        WindowGroup("GhostPaste", id: "main") {
             AppRootView(updater: updater, prefs: prefs)
                 .preferredColorScheme(.light)
         }
         .defaultSize(width: 1380, height: 840)
         .commands {
             CommandGroup(replacing: .appInfo) {
-                Button("About RedactLens") {
+                Button("About GhostPaste") {
                     let credits = NSMutableAttributedString(string: "GitHub · NonBytes/RedactLens")
                     credits.addAttributes([
                         .link: URL(string: "https://github.com/NonBytes/RedactLens")!,
@@ -392,7 +392,7 @@ struct RedactLensApp: App {
                     .disabled(MenuActions.shared.sharedActions == nil)
             }
             CommandGroup(replacing: .appTermination) {
-                Button("Hide RedactLens") {
+                Button("Hide GhostPaste") {
                     RedactLensAppDelegate.hideAllWindows()
                 }
                 .keyboardShortcut("q", modifiers: [.command])
@@ -435,7 +435,7 @@ struct RedactLensApp: App {
                 .disabled(!(MenuActions.shared.textActions?.canCopyForAI ?? MenuActions.shared.imageActions?.canCopyForAI ?? false))
             }
         }
-        MenuBarExtra("RedactLens", systemImage: "eye.slash.circle") {
+        MenuBarExtra("GhostPaste", systemImage: "eye.slash.circle") {
             Button("Mask Clipboard (\(prefs.quickMaskHotkey.title))") {
                 prefs.maskClipboard(showHUD: true)
             }
@@ -450,11 +450,11 @@ struct RedactLensApp: App {
                 Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
             }
             Divider()
-            Button("Show RedactLens") {
+            Button("Show GhostPaste") {
                 NSApplication.shared.setActivationPolicy(.regular)
                 NSApplication.shared.activate(ignoringOtherApps: true)
                 let mainWindow = NSApplication.shared.windows.first {
-                    $0.canBecomeMain && $0.title == "RedactLens"
+                    $0.canBecomeMain && $0.title == "GhostPaste"
                 }
                 if let mainWindow {
                     mainWindow.makeKeyAndOrderFront(nil)
@@ -468,7 +468,7 @@ struct RedactLensApp: App {
                 MenuActions.shared.sharedActions?.openSettings()
             }
             Divider()
-            Button("Quit RedactLens") {
+            Button("Quit GhostPaste") {
                 RedactLensAppDelegate.allowQuit = true
                 NSApplication.shared.terminate(nil)
             }
@@ -507,7 +507,7 @@ struct SplashView: View {
         VStack(spacing: 16) {
             Image(nsImage: Brand.icon).resizable().interpolation(.high)
                 .frame(width: 72, height: 72)
-            Text("RedactLens").font(.title2.bold())
+            Text("GhostPaste").font(.title2.bold())
             ProgressView().controlSize(.small)
             Text("Preparing on-device OCR…")
                 .font(.caption).foregroundStyle(.secondary)
@@ -559,7 +559,7 @@ struct ContentView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.down.circle.fill")
                         .foregroundStyle(Theme.blue)
-                    Text("RedactLens \(update.version) is available")
+                    Text("GhostPaste \(update.version) is available")
                         .font(.callout.weight(.medium))
                     Link("Download on GitHub", destination: update.url)
                         .font(.callout.weight(.semibold))
@@ -1193,9 +1193,9 @@ enum MaskColors {
 enum Brand {
     static var icon: NSImage {
         let local = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("Assets/RedactLens.png")
-        let url = Bundle.main.url(forResource: "RedactLens", withExtension: "png") ?? local
-        return NSImage(contentsOf: url) ?? NSImage(systemSymbolName: "shield.fill", accessibilityDescription: "RedactLens")!
+            .appendingPathComponent("Assets/GhostPaste.png")
+        let url = Bundle.main.url(forResource: "GhostPaste", withExtension: "png") ?? local
+        return NSImage(contentsOf: url) ?? NSImage(systemSymbolName: "shield.fill", accessibilityDescription: "GhostPaste")!
     }
 }
 
@@ -1243,9 +1243,9 @@ struct WorkspaceHeader: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(nsImage: Brand.icon).resizable().interpolation(.high)
-                .frame(width: 48, height: 48).accessibilityLabel("RedactLens")
+                .frame(width: 48, height: 48).accessibilityLabel("GhostPaste")
             VStack(alignment: .leading, spacing: 3) {
-                Text("RedactLens").font(.title.bold())
+                Text("GhostPaste").font(.title.bold())
                 Text(imageMode ? "Prepare screenshots before sending them to AI" : "Prepare text before sending it to AI")
                     .foregroundStyle(.secondary).font(.callout)
             }

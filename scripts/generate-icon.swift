@@ -9,26 +9,42 @@ NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 NSColor.clear.setFill()
 NSRect(x: 0, y: 0, width: size, height: size).fill()
+
+// Stealth indigo squircle tile
 let tile = NSBezierPath(roundedRect: NSRect(x: 72, y: 72, width: 880, height: 880), xRadius: 200, yRadius: 200)
-NSGradient(starting: NSColor(srgbRed: 0.05, green: 0.55, blue: 1, alpha: 1),
-           ending: NSColor(srgbRed: 0.13, green: 0.26, blue: 0.78, alpha: 1))!.draw(in: tile, angle: -70)
-// Lens ring with a short handle, containing two redaction bars.
-let handle = NSBezierPath()
-handle.move(to: NSPoint(x: 640, y: 370))
-handle.line(to: NSPoint(x: 770, y: 240))
-handle.lineWidth = 88
-handle.lineCapStyle = .round
-NSColor.white.setStroke()
-handle.stroke()
-let lens = NSBezierPath(ovalIn: NSRect(x: 235, y: 335, width: 480, height: 480))
-lens.lineWidth = 62
-NSColor.white.setStroke()
-lens.stroke()
+NSGradient(
+    starting: NSColor(srgbRed: 0.36, green: 0.31, blue: 0.96, alpha: 1),
+    ending: NSColor(srgbRed: 0.11, green: 0.09, blue: 0.31, alpha: 1)
+)!.draw(in: tile, angle: -65)
+
+// Minimalist ghost silhouette
+let ghost = NSBezierPath()
+ghost.move(to: NSPoint(x: 272, y: 245))
+ghost.line(to: NSPoint(x: 272, y: 540))
+ghost.curve(to: NSPoint(x: 512, y: 790), controlPoint1: NSPoint(x: 272, y: 695), controlPoint2: NSPoint(x: 375, y: 790))
+ghost.curve(to: NSPoint(x: 752, y: 540), controlPoint1: NSPoint(x: 649, y: 790), controlPoint2: NSPoint(x: 752, y: 695))
+ghost.line(to: NSPoint(x: 752, y: 245))
+// 3 smooth scalloped waves at the bottom (AppKit origin at bottom-left)
+ghost.curve(to: NSPoint(x: 672, y: 292), controlPoint1: NSPoint(x: 730, y: 245), controlPoint2: NSPoint(x: 700, y: 292))
+ghost.curve(to: NSPoint(x: 592, y: 245), controlPoint1: NSPoint(x: 644, y: 292), controlPoint2: NSPoint(x: 616, y: 245))
+ghost.curve(to: NSPoint(x: 512, y: 292), controlPoint1: NSPoint(x: 568, y: 245), controlPoint2: NSPoint(x: 538, y: 292))
+ghost.curve(to: NSPoint(x: 432, y: 245), controlPoint1: NSPoint(x: 486, y: 292), controlPoint2: NSPoint(x: 456, y: 245))
+ghost.curve(to: NSPoint(x: 352, y: 292), controlPoint1: NSPoint(x: 408, y: 245), controlPoint2: NSPoint(x: 378, y: 292))
+ghost.curve(to: NSPoint(x: 272, y: 245), controlPoint1: NSPoint(x: 326, y: 292), controlPoint2: NSPoint(x: 294, y: 245))
+ghost.close()
 NSColor.white.setFill()
-NSBezierPath(roundedRect: NSRect(x: 330, y: 595, width: 290, height: 52), xRadius: 16, yRadius: 16).fill()
-NSBezierPath(roundedRect: NSRect(x: 330, y: 505, width: 180, height: 52), xRadius: 16, yRadius: 16).fill()
-for x in [540, 590] {
-    NSBezierPath(ovalIn: NSRect(x: x, y: 517, width: 28, height: 28)).fill()
-}
+ghost.fill()
+
+// Redaction censor bar across the eyes
+NSColor(srgbRed: 0.13, green: 0.11, blue: 0.36, alpha: 1).setFill()
+NSBezierPath(roundedRect: NSRect(x: 342, y: 525, width: 340, height: 84), xRadius: 24, yRadius: 24).fill()
+
+// Subtle masked text dashes inside the censor bar
+NSColor(srgbRed: 0.78, green: 0.80, blue: 1.0, alpha: 0.92).setFill()
+NSBezierPath(roundedRect: NSRect(x: 376, y: 557, width: 120, height: 20), xRadius: 10, yRadius: 10).fill()
+NSBezierPath(roundedRect: NSRect(x: 516, y: 557, width: 68, height: 20), xRadius: 10, yRadius: 10).fill()
+NSBezierPath(ovalIn: NSRect(x: 604, y: 557, width: 20, height: 20)).fill()
+NSBezierPath(ovalIn: NSRect(x: 636, y: 557, width: 20, height: 20)).fill()
+
 NSGraphicsContext.restoreGraphicsState()
 try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: output))

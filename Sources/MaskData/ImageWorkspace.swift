@@ -228,7 +228,7 @@ struct ImageNotice: Equatable {
         latestRules = rules
         latestDetectNames = detectNames
         let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("RedactLens-PDF-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("GhostPaste-PDF-\(UUID().uuidString)", isDirectory: true)
         pdfTempFolder = folder
         Task {
             let expanded = await Task.detached(priority: .userInitiated) { () -> [URL] in
@@ -596,7 +596,7 @@ struct ImageNotice: Equatable {
         ) else { return }
         cleanupCopiedTempFolder()
         let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("RedactLens-CopyAll-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("GhostPaste-CopyAll-\(UUID().uuidString)", isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {

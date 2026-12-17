@@ -26,7 +26,7 @@ actor OCRService {
         let attrs: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 28, nil),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)]
-        CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "RedactLens 1234567890", attributes: attrs)), context)
+        CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "GhostPaste 1234567890", attributes: attrs)), context)
         guard let image = context.makeImage() else { return }
         do {
             let request = try request()
