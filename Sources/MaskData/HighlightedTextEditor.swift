@@ -16,26 +16,30 @@ final class ScrollSyncCoordinator: NSObject {
     private var lastRevealLocation = 0
 
     @MainActor
-    func revealMatch(original: String, placeholder: String) {
+    func revealMatch(original: String, placeholder: String, focusRight: Bool = false) {
         guard !original.isEmpty else { return }
+        let searchKey = focusRight ? placeholder : original
         let searchFrom: Int
-        if lastRevealKey == original {
+        if lastRevealKey == searchKey {
             searchFrom = lastRevealLocation
         } else {
-            lastRevealKey = original
+            lastRevealKey = searchKey
             searchFrom = 0
         }
 
         if let leftView = left?.documentView as? NSTextView {
             let nsLeft = leftView.string as NSString
-            var range = nsLeft.range(of: original, options: [], range: NSRange(location: min(searchFrom, nsLeft.length), length: max(0, nsLeft.length - min(searchFrom, nsLeft.length))))
-            if range.location == NSNotFound, searchFrom > 0 {
+            let start = focusRight ? 0 : min(searchFrom, nsLeft.length)
+            var range = nsLeft.range(of: original, options: [], range: NSRange(location: start, length: max(0, nsLeft.length - start)))
+            if range.location == NSNotFound, start > 0 {
                 range = nsLeft.range(of: original)
             }
             if range.location != NSNotFound {
-                lastRevealLocation = range.location + range.length
-                leftView.window?.makeFirstResponder(leftView)
-                leftView.setSelectedRange(range)
+                if !focusRight {
+                    lastRevealLocation = range.location + range.length
+                    leftView.window?.makeFirstResponder(leftView)
+                    leftView.setSelectedRange(range)
+                }
                 leftView.scrollRangeToVisible(range)
                 leftView.showFindIndicator(for: range)
             }
@@ -43,11 +47,20 @@ final class ScrollSyncCoordinator: NSObject {
 
         if let rightView = right?.documentView as? NSTextView {
             let nsRight = rightView.string as NSString
-            var range = nsRight.range(of: placeholder)
+            let start = focusRight ? min(searchFrom, nsRight.length) : 0
+            var range = nsRight.range(of: placeholder, options: [], range: NSRange(location: start, length: max(0, nsRight.length - start)))
+            if range.location == NSNotFound, start > 0 {
+                range = nsRight.range(of: placeholder)
+            }
             if range.location == NSNotFound {
                 range = nsRight.range(of: original)
             }
             if range.location != NSNotFound {
+                if focusRight {
+                    lastRevealLocation = range.location + range.length
+                    rightView.window?.makeFirstResponder(rightView)
+                    rightView.setSelectedRange(range)
+                }
                 rightView.scrollRangeToVisible(range)
                 rightView.showFindIndicator(for: range)
             }

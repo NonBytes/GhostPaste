@@ -118,22 +118,22 @@ struct UnmaskReplyView: View {
                 }
             }
             .frame(minHeight: 30)
-            ScrollView {
-                Group {
-                    if result.text.isEmpty {
-                        Text("Paste an AI reply on the left to restore [SECRET_1], [EMAIL_1], [URL_1], etc.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text(highlightedRestoredText(from: result.segments))
-                    }
-                }
-                .font(.system(size: 13, design: .monospaced))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .padding(12)
-            }
+            UnmaskRestoredTextView(
+                attributedText: result.text.isEmpty
+                    ? NSAttributedString(
+                        string: "Paste an AI reply on the left to restore [SECRET_1], [EMAIL_1], [URL_1], etc.",
+                        attributes: [
+                            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                            .foregroundColor: NSColor.secondaryLabelColor
+                        ]
+                    )
+                    : NSAttributedString(highlightedRestoredText(from: result.segments)),
+                cacheKey: result.text,
+                scrollSync: unmaskScrollSync
+            )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -141,12 +141,16 @@ struct UnmaskReplyView: View {
 
     private func highlightedRestoredText(from segments: [UnmaskTextSegment]) -> AttributedString {
         var combined = AttributedString()
+        let baseFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let boldFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
         for segment in segments {
             var part = AttributedString(segment.text)
+            part.font = baseFont
+            part.foregroundColor = NSColor.labelColor
             if segment.placeholder != nil {
                 part.backgroundColor = NSColor(Theme.blue).withAlphaComponent(0.14)
                 part.foregroundColor = NSColor(Theme.blue)
-                part.font = .system(size: 13, weight: .semibold, design: .monospaced)
+                part.font = boldFont
             } else {
                 for token in Masker.unresolvedPlaceholders(in: segment.text) {
                     var searchStart = part.startIndex
@@ -154,7 +158,7 @@ struct UnmaskReplyView: View {
                           let found = part[searchStart..<part.endIndex].range(of: token) {
                         part[found].backgroundColor = NSColor.systemOrange.withAlphaComponent(0.18)
                         part[found].foregroundColor = NSColor.systemOrange
-                        part[found].font = .system(size: 13, weight: .semibold, design: .monospaced)
+                        part[found].font = boldFont
                         searchStart = found.upperBound
                     }
                 }
@@ -286,7 +290,7 @@ struct UnmaskReplyView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            unmaskScrollSync.revealMatch(original: item.placeholder, placeholder: item.original)
+            unmaskScrollSync.revealMatch(original: item.placeholder, placeholder: item.original, focusRight: true)
         }
     }
 
@@ -339,5 +343,47 @@ struct UnmaskReplyView: View {
             projects.projectMappings.append(item)
         }
         projects.isDirty = true
+    }
+}
+
+private struct UnmaskRestoredTextView: NSViewRepresentable {
+    let attributedText: NSAttributedString
+    let cacheKey: String
+    var scrollSync: ScrollSyncCoordinator? = nil
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let (scroll, textView) = MaskingNSTextView.scrollable(inset: 12)
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.layoutManager?.allowsNonContiguousLayout = false
+        scrollSync?.attach(scroll, role: .right)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        scrollSync?.attach(scroll, role: .right)
+        guard let textView = scroll.documentView as? MaskingNSTextView else { return }
+        guard context.coordinator.lastKey != cacheKey else { return }
+        context.coordinator.lastKey = cacheKey
+        if let storage = textView.textStorage {
+            storage.beginEditing()
+            storage.setAttributedString(attributedText)
+            storage.endEditing()
+        }
+        if let layoutManager = textView.layoutManager, let textContainer = textView.textContainer {
+            layoutManager.ensureLayout(for: textContainer)
+        }
+        textView.sizeToFit()
+        scroll.reflectScrolledClipView(scroll.contentView)
+        textView.needsDisplay = true
+        scroll.contentView.needsDisplay = true
+        (scroll.verticalRulerView as? LineNumberRulerView)?.refresh(forceRebuild: true)
+    }
+
+    final class Coordinator {
+        var lastKey: String?
     }
 }
