@@ -994,7 +994,7 @@ struct ImageWorkspace: View {
                     }
                     Button("Copy for AI", systemImage: "doc.on.doc") { session.export(copy: true) }
                         .buttonStyle(ActionButtonStyle(primary: true))
-                        .keyboardShortcut("c")
+                        .keyboardShortcut("c", modifiers: [.command, .shift])
                         .disabled(!ready)
                 }
             }.frame(maxWidth: .infinity)
