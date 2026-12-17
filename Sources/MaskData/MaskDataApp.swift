@@ -141,6 +141,11 @@ final class AppPreferences {
             UserDefaults.standard.set(defaultExportSuffix, forKey: "defaultExportSuffix")
         }
     }
+    var autosaveProjects: Bool {
+        didSet {
+            UserDefaults.standard.set(autosaveProjects, forKey: "autosaveProjects")
+        }
+    }
 
     init() {
         let save = UserDefaults.standard.bool(forKey: "saveRulesLocally")
@@ -153,6 +158,7 @@ final class AppPreferences {
         let savedRes = UserDefaults.standard.integer(forKey: "defaultPDFResolution")
         self.defaultPDFResolution = PDFResolutionOption(rawValue: savedRes) ?? .original
         self.defaultExportSuffix = UserDefaults.standard.string(forKey: "defaultExportSuffix") ?? "-redacted"
+        self.autosaveProjects = UserDefaults.standard.object(forKey: "autosaveProjects") as? Bool ?? true
         if save {
             let loaded = RulesStore.load()
             self.custom = loaded.custom
@@ -658,6 +664,7 @@ struct ContentView: View {
 
     @State private var mode: WorkspaceMode = .text
     @State private var session = ImageSession()
+    @State private var autosaveTask: Task<Void, Never>?
     @State private var scrollSync = ScrollSyncCoordinator()
     @AppStorage("syncTextScroll") private var syncTextScroll = true
 
@@ -685,6 +692,13 @@ struct ContentView: View {
             }
             .onChange(of: prefs.detectNames) {
                 session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+            }
+            .onChange(of: prefs.autosaveProjects) { _, enabled in
+                if enabled {
+                    scheduleAutosave()
+                } else {
+                    autosaveTask?.cancel()
+                }
             }
             .onChange(of: mode) { _, newMode in handleModeChange(newMode) }
             .onChange(of: result.replacements.map(\.id)) {
@@ -830,8 +844,31 @@ struct ContentView: View {
         guard !restoringProject else { return }
         if projects.activeProjectID == nil && !hasProjectContent {
             projects.isDirty = false
+            autosaveTask?.cancel()
         } else {
             projects.isDirty = true
+            scheduleAutosave()
+        }
+    }
+
+    private func scheduleAutosave() {
+        autosaveTask?.cancel()
+        guard prefs.autosaveProjects,
+              projects.isDirty,
+              projects.activeProjectURL != nil,
+              projects.activeProjectID != nil,
+              !restoringProject else { return }
+        autosaveTask = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard prefs.autosaveProjects,
+                      projects.isDirty,
+                      projects.activeProjectURL != nil,
+                      projects.activeProjectID != nil,
+                      !restoringProject else { return }
+                _ = saveCurrentProject(saveAs: false)
+            }
         }
     }
 
@@ -1166,6 +1203,7 @@ struct ContentView: View {
 
     private func newProject() {
         guard confirmSaveIfDirty() else { return }
+        autosaveTask?.cancel()
         restoringProject = true
         session.clear()
         source = ""
@@ -1201,6 +1239,7 @@ struct ContentView: View {
 
     @discardableResult
     private func saveCurrentProject(saveAs: Bool) -> Bool {
+        autosaveTask?.cancel()
         if !saveAs, let url = projects.activeProjectURL, let existingID = projects.activeProjectID {
             let project = snapshotProject(id: existingID, name: projects.activeProjectName)
             do {
@@ -1283,6 +1322,7 @@ struct ContentView: View {
     }
 
     private func deleteCurrentProject() {
+        autosaveTask?.cancel()
         if let url = projects.activeProjectURL {
             try? FileManager.default.removeItem(at: url)
             projects.recentProjects = ProjectStore.removeRecent(url: url)
@@ -1294,6 +1334,7 @@ struct ContentView: View {
     }
 
     private func applyProject(_ project: GhostPasteProject, url: URL) {
+        autosaveTask?.cancel()
         restoringProject = true
         source = project.textSource
         editedOutput = nil
