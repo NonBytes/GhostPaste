@@ -75,4 +75,18 @@ zsh scripts/build-app.sh      # build ad-hoc signed dist/GhostPaste.app
 open MaskData.xcodeproj       # or build & run in Xcode (⌘R / ⌘U)
 ```
 
+### Building for Intel Macs (`x86_64`)
+
+Prebuilt releases target Apple Silicon (`arm64`) only. To run GhostPaste on an Intel Mac (`macOS 14+`):
+
+- **On an Intel Mac:** run `zsh scripts/build-app.sh` directly (builds natively for `x86_64`).
+- **Cross-compiling from Apple Silicon:**
+
+```sh
+zsh scripts/build-app.sh
+swift build -c release --arch x86_64 --disable-sandbox
+cp .build/x86_64-apple-macosx/release/MaskData dist/GhostPaste.app/Contents/MacOS/GhostPaste
+codesign --force --deep --sign - dist/GhostPaste.app
+```
+
 See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for security review scope.
