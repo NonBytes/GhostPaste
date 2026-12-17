@@ -43,6 +43,7 @@ struct ImageNotice: Equatable {
     var image: CGImage?
     var renderedPreview: CGImage?
     var reservedPlaceholders: [String: String] = [:]
+    var customPlaceholders: [String: String] = [:]
     @ObservationIgnored var onBeforeReplace: () -> Void = {}
     @ObservationIgnored var onCommitExport: () -> Void = {}
     private var previewGeneration = UUID()
@@ -372,11 +373,22 @@ struct ImageNotice: Equatable {
             while let job = pendingMatch {
                 pendingMatch = nil
                 let reserved = reservedPlaceholders
+                let customMap = customPlaceholders
                 let found = await Task.detached(priority: .userInitiated) {
-                    job.lines.detectedBoxes(custom: job.custom, rules: job.rules, detectNames: job.detectNames, reservedPlaceholders: reserved)
+                    job.lines.detectedBoxes(
+                        custom: job.custom,
+                        rules: job.rules,
+                        detectNames: job.detectNames,
+                        reservedPlaceholders: reserved,
+                        customPlaceholders: customMap
+                    )
                 }.value
                 guard job.token == matchGeneration else { continue }
-                let synced = RedactionBox.synchronizedLabels(for: found, reservedPlaceholders: reservedPlaceholders)
+                let synced = RedactionBox.synchronizedLabels(
+                    for: found,
+                    reservedPlaceholders: reservedPlaceholders,
+                    customPlaceholders: customPlaceholders
+                )
                 boxes = synced + boxes.filter { $0.label == "Manual" }
             }
             matching = false
@@ -388,7 +400,23 @@ struct ImageNotice: Equatable {
         guard reserved != reservedPlaceholders else { return }
         reservedPlaceholders = reserved
         guard !boxes.isEmpty else { return }
-        let updated = RedactionBox.synchronizedLabels(for: boxes, reservedPlaceholders: reserved)
+        let updated = RedactionBox.synchronizedLabels(
+            for: boxes,
+            reservedPlaceholders: reserved,
+            customPlaceholders: customPlaceholders
+        )
+        if updated != boxes { boxes = updated }
+    }
+
+    func syncCustomPlaceholders(_ custom: [String: String]) {
+        guard custom != customPlaceholders else { return }
+        customPlaceholders = custom
+        guard !boxes.isEmpty else { return }
+        let updated = RedactionBox.synchronizedLabels(
+            for: boxes,
+            reservedPlaceholders: reservedPlaceholders,
+            customPlaceholders: custom
+        )
         if updated != boxes { boxes = updated }
     }
 
@@ -658,6 +686,10 @@ struct ImageWorkspace: View {
     let rules: [RegexRule]
     let words: () -> Void
     let regex: () -> Void
+    var customPlaceholders: [String: String] = [:]
+    var isPlaceholderInUse: (String, String) -> Bool = { _, _ in false }
+    var onRenamePlaceholder: (String, String, String) -> Void = { _, _, _ in }
+    var onResetPlaceholder: (String, String) -> Void = { _, _ in }
     @GestureState private var draft: CGRect?
     @GestureState private var resizeAnchor: ResizeAnchor?
     @GestureState private var moveAnchor: MoveAnchor?
@@ -1078,13 +1110,22 @@ struct ImageWorkspace: View {
                     .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                     .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(spacing: 8) {
-                Image(systemName: anyEnabled ? "arrow.turn.down.right" : "eye")
-                Text(anyEnabled ? (session.maskStyle == .placeholder ? group.placeholderLabel : session.maskStyle.rawValue) : "Keep original")
-                    .font(.system(.callout, design: .monospaced).weight(.semibold))
-            }.foregroundStyle(anyEnabled ? color : .secondary)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                .background(color.opacity(anyEnabled ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 7))
+            EditablePlaceholderBar(
+                placeholder: group.placeholderLabel,
+                originalValue: group.originalText,
+                isMasked: anyEnabled,
+                displayText: session.maskStyle == .placeholder ? group.placeholderLabel : session.maskStyle.rawValue,
+                canEdit: anyEnabled && session.maskStyle == .placeholder && !group.originalText.isEmpty,
+                isCustom: !group.originalText.isEmpty && customPlaceholders[group.originalText] != nil,
+                color: color,
+                isPlaceholderInUse: isPlaceholderInUse,
+                onSave: { newName in
+                    onRenamePlaceholder(group.originalText, group.placeholderLabel, newName)
+                },
+                onReset: {
+                    onResetPlaceholder(group.originalText, group.placeholderLabel)
+                }
+            )
             if !isSingle {
                 VStack(spacing: 6) {
                     ForEach(Array(group.items.enumerated()), id: \.element.box.id) { subIndex, item in

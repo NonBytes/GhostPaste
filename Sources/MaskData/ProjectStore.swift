@@ -38,9 +38,57 @@ struct GhostPasteProject: Codable, Identifiable, Equatable, Sendable {
     var customWords = ""
     var regexRules: [RegexRule] = []
     var unmaskMappings: [UnmaskMapping] = []
+    var customPlaceholders: [String: String] = [:]
     var imagePNGData: Data?
     var imageBoxes: [SavedRedactionBox] = []
     var maskStyleRaw = MaskStyle.placeholder.rawValue
+
+    init(
+        version: Int = 1,
+        id: UUID = UUID(),
+        name: String,
+        updatedAt: Date = Date(),
+        textSource: String = "",
+        excludedIDs: [String] = [],
+        customWords: String = "",
+        regexRules: [RegexRule] = [],
+        unmaskMappings: [UnmaskMapping] = [],
+        customPlaceholders: [String: String] = [:],
+        imagePNGData: Data? = nil,
+        imageBoxes: [SavedRedactionBox] = [],
+        maskStyleRaw: String = MaskStyle.placeholder.rawValue
+    ) {
+        self.version = version
+        self.id = id
+        self.name = name
+        self.updatedAt = updatedAt
+        self.textSource = textSource
+        self.excludedIDs = excludedIDs
+        self.customWords = customWords
+        self.regexRules = regexRules
+        self.unmaskMappings = unmaskMappings
+        self.customPlaceholders = customPlaceholders
+        self.imagePNGData = imagePNGData
+        self.imageBoxes = imageBoxes
+        self.maskStyleRaw = maskStyleRaw
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        textSource = try c.decodeIfPresent(String.self, forKey: .textSource) ?? ""
+        excludedIDs = try c.decodeIfPresent([String].self, forKey: .excludedIDs) ?? []
+        customWords = try c.decodeIfPresent(String.self, forKey: .customWords) ?? ""
+        regexRules = try c.decodeIfPresent([RegexRule].self, forKey: .regexRules) ?? []
+        unmaskMappings = try c.decodeIfPresent([UnmaskMapping].self, forKey: .unmaskMappings) ?? []
+        customPlaceholders = try c.decodeIfPresent([String: String].self, forKey: .customPlaceholders) ?? [:]
+        imagePNGData = try c.decodeIfPresent(Data.self, forKey: .imagePNGData)
+        imageBoxes = try c.decodeIfPresent([SavedRedactionBox].self, forKey: .imageBoxes) ?? []
+        maskStyleRaw = try c.decodeIfPresent(String.self, forKey: .maskStyleRaw) ?? MaskStyle.placeholder.rawValue
+    }
 }
 
 struct RecentProject: Codable, Identifiable, Equatable, Sendable {

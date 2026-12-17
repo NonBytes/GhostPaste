@@ -141,6 +141,11 @@ final class AppPreferences {
             UserDefaults.standard.set(defaultExportSuffix, forKey: "defaultExportSuffix")
         }
     }
+    var autosaveProjects: Bool {
+        didSet {
+            UserDefaults.standard.set(autosaveProjects, forKey: "autosaveProjects")
+        }
+    }
 
     init() {
         let save = UserDefaults.standard.bool(forKey: "saveRulesLocally")
@@ -153,6 +158,7 @@ final class AppPreferences {
         let savedRes = UserDefaults.standard.integer(forKey: "defaultPDFResolution")
         self.defaultPDFResolution = PDFResolutionOption(rawValue: savedRes) ?? .original
         self.defaultExportSuffix = UserDefaults.standard.string(forKey: "defaultExportSuffix") ?? "-redacted"
+        self.autosaveProjects = UserDefaults.standard.object(forKey: "autosaveProjects") as? Bool ?? true
         if save {
             let loaded = RulesStore.load()
             self.custom = loaded.custom
@@ -334,6 +340,7 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     @MainActor static var pendingURLs: [URL] = []
     @MainActor static var allowQuit = false
     @MainActor static var hideDockWhenClosed = false
+    @MainActor static var confirmSaveIfDirty: () -> Bool = { true }
 
     @MainActor static func consumePendingURLs() -> [URL] {
         let urls = pendingURLs
@@ -362,6 +369,7 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         case .alertFirstButtonReturn:
             hideAllWindows()
         case .alertSecondButtonReturn:
+            guard confirmSaveIfDirty() else { return }
             allowQuit = true
             NSApplication.shared.terminate(nil)
         default:
@@ -574,6 +582,7 @@ struct MenuBarContentView: View {
         }
         Divider()
         Button("Quit GhostPaste") {
+            guard RedactLensAppDelegate.confirmSaveIfDirty() else { return }
             RedactLensAppDelegate.allowQuit = true
             NSApplication.shared.terminate(nil)
         }
@@ -636,6 +645,7 @@ struct ContentView: View {
     @State private var copied = false
     @State private var clipboardChange: Int?
     @State private var excluded: Set<String> = []
+    @State private var customPlaceholders: [String: String] = [:]
     @State private var masking = TextMaskSession()
     // Tracks whichever text editor's selection changed last, so the toolbar's "Add to custom mask"
     // button works for people who don't reach for the right-click menu. The view itself is kept
@@ -648,11 +658,13 @@ struct ContentView: View {
     private var maskInput: TextMaskInput {
         .init(source: source, custom: prefs.custom, automatic: prefs.automatic,
               excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames,
-              reservedPlaceholders: reservedPlaceholders(for: .image))
+              reservedPlaceholders: reservedPlaceholders(for: .image),
+              customPlaceholders: customPlaceholders)
     }
 
     @State private var mode: WorkspaceMode = .text
     @State private var session = ImageSession()
+    @State private var autosaveTask: Task<Void, Never>?
     @State private var scrollSync = ScrollSyncCoordinator()
     @AppStorage("syncTextScroll") private var syncTextScroll = true
 
@@ -680,6 +692,13 @@ struct ContentView: View {
             }
             .onChange(of: prefs.detectNames) {
                 session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+            }
+            .onChange(of: prefs.autosaveProjects) { _, enabled in
+                if enabled {
+                    scheduleAutosave()
+                } else {
+                    autosaveTask?.cancel()
+                }
             }
             .onChange(of: mode) { _, newMode in handleModeChange(newMode) }
             .onChange(of: result.replacements.map(\.id)) {
@@ -748,9 +767,19 @@ struct ContentView: View {
     private var workspaceContent: some View {
         switch mode {
         case .image:
-            ImageWorkspace(session: session, mode: $mode, detectNames: $prefs.detectNames,
-                           custom: prefs.custom, rules: prefs.regexRules,
-                           words: openWordsWindow, regex: openRegexWindow)
+            ImageWorkspace(
+                session: session,
+                mode: $mode,
+                detectNames: $prefs.detectNames,
+                custom: prefs.custom,
+                rules: prefs.regexRules,
+                words: openWordsWindow,
+                regex: openRegexWindow,
+                customPlaceholders: customPlaceholders,
+                isPlaceholderInUse: isPlaceholderInUse,
+                onRenamePlaceholder: renamePlaceholder,
+                onResetPlaceholder: resetPlaceholder
+            )
         case .text:
             textWorkspace
         case .unmask:
@@ -803,8 +832,44 @@ struct ContentView: View {
         return true
     }
 
+    private var hasProjectContent: Bool {
+        !source.isEmpty
+            || session.image != nil
+            || !session.boxes.isEmpty
+            || !projects.projectMappings.isEmpty
+            || !customPlaceholders.isEmpty
+    }
+
     private func markProjectDirty() {
-        if !restoringProject { projects.isDirty = true }
+        guard !restoringProject else { return }
+        if projects.activeProjectID == nil && !hasProjectContent {
+            projects.isDirty = false
+            autosaveTask?.cancel()
+        } else {
+            projects.isDirty = true
+            scheduleAutosave()
+        }
+    }
+
+    private func scheduleAutosave() {
+        autosaveTask?.cancel()
+        guard prefs.autosaveProjects,
+              projects.isDirty,
+              projects.activeProjectURL != nil,
+              projects.activeProjectID != nil,
+              !restoringProject else { return }
+        autosaveTask = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard prefs.autosaveProjects,
+                      projects.isDirty,
+                      projects.activeProjectURL != nil,
+                      projects.activeProjectID != nil,
+                      !restoringProject else { return }
+                _ = saveCurrentProject(saveAs: false)
+            }
+        }
     }
 
     private var textWorkspace: some View {
@@ -938,7 +1003,14 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        ComparisonView(replacements: result.replacements, excluded: $excluded)
+        ComparisonView(
+            replacements: result.replacements,
+            excluded: $excluded,
+            customPlaceholders: customPlaceholders,
+            isPlaceholderInUse: isPlaceholderInUse,
+            onRenamePlaceholder: renamePlaceholder,
+            onResetPlaceholder: resetPlaceholder
+        )
             .frame(width: Theme.sidebarWidth)
             .frame(maxHeight: .infinity)
         }
@@ -1015,7 +1087,11 @@ struct ContentView: View {
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
         switch targetMode {
         case .image:
-            let labels = RedactionBox.placeholderLabels(for: session.boxes, reservedPlaceholders: session.reservedPlaceholders)
+            let labels = RedactionBox.placeholderLabels(
+                for: session.boxes,
+                reservedPlaceholders: session.reservedPlaceholders,
+                customPlaceholders: customPlaceholders
+            )
             return zip(session.boxes, labels).compactMap { box, label -> UnmaskMapping? in
                 guard box.enabled, !box.originalText.isEmpty else { return nil }
                 return UnmaskMapping(placeholder: label, original: box.originalText, source: "Image")
@@ -1029,10 +1105,67 @@ struct ContentView: View {
         }
     }
 
+    private func isPlaceholderInUse(_ candidate: String, excludingOriginal original: String) -> Bool {
+        combinedWorkspaceMappings().contains {
+            $0.placeholder == candidate && $0.original != original
+        }
+    }
+
+    private func renamePlaceholder(original: String, oldPlaceholder: String, newPlaceholder: String) {
+        guard !original.isEmpty else { return }
+        customPlaceholders[original] = newPlaceholder
+        for index in projects.projectMappings.indices {
+            if projects.projectMappings[index].original == original
+                || projects.projectMappings[index].placeholder == oldPlaceholder {
+                let source = projects.projectMappings[index].source
+                projects.projectMappings[index] = UnmaskMapping(
+                    placeholder: newPlaceholder,
+                    original: original,
+                    source: source
+                )
+            }
+        }
+        session.syncCustomPlaceholders(customPlaceholders)
+        masking.update(maskInput)
+        markProjectDirty()
+    }
+
+    private func resetPlaceholder(original: String, currentPlaceholder: String) {
+        guard !original.isEmpty else { return }
+        customPlaceholders.removeValue(forKey: original)
+        projects.projectMappings.removeAll {
+            $0.original == original || $0.placeholder == currentPlaceholder
+        }
+        session.syncCustomPlaceholders(customPlaceholders)
+        masking.update(maskInput)
+        markProjectDirty()
+    }
+
+    private func confirmSaveIfDirty() -> Bool {
+        guard projects.isDirty else { return true }
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Save changes to \"\(projects.activeProjectName)\"?"
+        alert.informativeText = "Your project has unsaved changes. If you don't save, your recent edits will be lost."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don't Save")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return saveCurrentProject(saveAs: false)
+        case .alertSecondButtonReturn:
+            return true
+        default:
+            return false
+        }
+    }
+
     private func wireProjects() {
+        RedactLensAppDelegate.confirmSaveIfDirty = confirmSaveIfDirty
         projects.onNewProject = newProject
-        projects.onSaveProject = { saveCurrentProject(saveAs: false) }
-        projects.onSaveProjectAs = { saveCurrentProject(saveAs: true) }
+        projects.onSaveProject = { _ = saveCurrentProject(saveAs: false) }
+        projects.onSaveProjectAs = { _ = saveCurrentProject(saveAs: true) }
         projects.onOpenProject = openProjectFileFromPanel
         projects.onOpenRecentProject = { recent in openProjectFile(at: recent.url) }
         projects.onRenameProject = renameCurrentProject
@@ -1069,11 +1202,15 @@ struct ContentView: View {
     }
 
     private func newProject() {
+        guard confirmSaveIfDirty() else { return }
+        autosaveTask?.cancel()
         restoringProject = true
         session.clear()
         source = ""
         editedOutput = nil
         excluded.removeAll()
+        customPlaceholders.removeAll()
+        session.syncCustomPlaceholders([:])
         copied = false
         projects.projectMappings = []
         projects.activeProjectID = nil
@@ -1093,21 +1230,26 @@ struct ContentView: View {
             customWords: prefs.custom,
             regexRules: prefs.regexRules,
             unmaskMappings: combinedWorkspaceMappings(),
+            customPlaceholders: customPlaceholders,
             imagePNGData: session.image.flatMap(ProjectStore.pngData(from:)),
             imageBoxes: session.boxes.map(SavedRedactionBox.init),
             maskStyleRaw: session.maskStyle.rawValue
         )
     }
 
-    private func saveCurrentProject(saveAs: Bool) {
+    @discardableResult
+    private func saveCurrentProject(saveAs: Bool) -> Bool {
+        autosaveTask?.cancel()
         if !saveAs, let url = projects.activeProjectURL, let existingID = projects.activeProjectID {
             let project = snapshotProject(id: existingID, name: projects.activeProjectName)
             do {
                 try ProjectStore.save(project, to: url)
                 projects.isDirty = false
                 projects.recentProjects = ProjectStore.recordRecent(project, url: url)
-            } catch {}
-            return
+                return true
+            } catch {
+                return false
+            }
         }
 
         let suggestedBase: String
@@ -1128,7 +1270,7 @@ struct ContentView: View {
         if let currentURL = projects.activeProjectURL {
             panel.directoryURL = currentURL.deletingLastPathComponent()
         }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
 
         let targetName = url.deletingPathExtension().lastPathComponent
         let targetID = saveAs ? UUID() : (projects.activeProjectID ?? UUID())
@@ -1140,7 +1282,10 @@ struct ContentView: View {
             projects.activeProjectName = project.name
             projects.isDirty = false
             projects.recentProjects = ProjectStore.recordRecent(project, url: url)
-        } catch {}
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func renameCurrentProject() {
@@ -1152,19 +1297,25 @@ struct ContentView: View {
             projects.isDirty = false
             projects.recentProjects = ProjectStore.recordRecent(project, url: url)
         } else {
-            projects.isDirty = true
+            if !saveCurrentProject(saveAs: false) {
+                projects.isDirty = true
+            }
         }
     }
 
     private func openProjectFileFromPanel() {
+        guard confirmSaveIfDirty() else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.init(filenameExtension: "ghostpaste") ?? .json, .json]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        openProjectFile(at: url)
+        openProjectFile(at: url, skipUnsavedCheck: true)
     }
 
-    private func openProjectFile(at url: URL) {
+    private func openProjectFile(at url: URL, skipUnsavedCheck: Bool = false) {
+        if !skipUnsavedCheck {
+            guard confirmSaveIfDirty() else { return }
+        }
         guard let project = try? ProjectStore.load(from: url) else {
             projects.recentProjects = ProjectStore.removeRecent(url: url)
             return
@@ -1173,6 +1324,7 @@ struct ContentView: View {
     }
 
     private func deleteCurrentProject() {
+        autosaveTask?.cancel()
         if let url = projects.activeProjectURL {
             try? FileManager.default.removeItem(at: url)
             projects.recentProjects = ProjectStore.removeRecent(url: url)
@@ -1184,15 +1336,18 @@ struct ContentView: View {
     }
 
     private func applyProject(_ project: GhostPasteProject, url: URL) {
+        autosaveTask?.cancel()
         restoringProject = true
         source = project.textSource
         editedOutput = nil
         excluded = Set(project.excludedIDs)
         prefs.custom = project.customWords
         prefs.regexRules = project.regexRules
+        customPlaceholders = project.customPlaceholders
         projects.projectMappings = project.unmaskMappings
         let style = MaskStyle(rawValue: project.maskStyleRaw) ?? .placeholder
         let boxes = project.imageBoxes.map(\.redactionBox)
+        session.syncCustomPlaceholders(project.customPlaceholders)
         session.restore(imageData: project.imagePNGData, boxes: boxes, style: style)
         projects.activeProjectID = project.id
         projects.activeProjectURL = url
@@ -1447,6 +1602,10 @@ struct ActionButtonStyle: ButtonStyle {
 struct ComparisonView: View {
     let replacements: [MaskReplacement]
     @Binding var excluded: Set<String>
+    var customPlaceholders: [String: String] = [:]
+    var isPlaceholderInUse: (String, String) -> Bool = { _, _ in false }
+    var onRenamePlaceholder: (String, String, String) -> Void = { _, _, _ in }
+    var onResetPlaceholder: (String, String) -> Void = { _, _ in }
     @State private var showingTable = false
     private var allMasked: Bool {
         !replacements.isEmpty && replacements.allSatisfy { !excluded.contains($0.id) }
@@ -1496,13 +1655,25 @@ struct ComparisonView: View {
                 ScrollView {
                     LazyVStack(spacing: 20) {
                         ForEach(Array(replacements.enumerated()), id: \.element.id) { index, entry in
-                            ReplacementCard(entry: entry, color: MaskColors.color(at: index), isMasked: Binding(
-                                get: { !excluded.contains(entry.id) },
-                                set: { enabled in
-                                    if enabled { excluded.remove(entry.id) }
-                                    else { excluded.insert(entry.id) }
+                            ReplacementCard(
+                                entry: entry,
+                                color: MaskColors.color(at: index),
+                                isMasked: Binding(
+                                    get: { !excluded.contains(entry.id) },
+                                    set: { enabled in
+                                        if enabled { excluded.remove(entry.id) }
+                                        else { excluded.insert(entry.id) }
+                                    }
+                                ),
+                                isCustom: customPlaceholders[entry.original] != nil,
+                                isPlaceholderInUse: isPlaceholderInUse,
+                                onRename: { newName in
+                                    onRenamePlaceholder(entry.original, entry.replacement, newName)
+                                },
+                                onReset: {
+                                    onResetPlaceholder(entry.original, entry.replacement)
                                 }
-                            ))
+                            )
                         }
                     }
                     .padding(20)
@@ -1528,6 +1699,10 @@ private struct ReplacementCard: View {
     let entry: MaskReplacement
     let color: Color
     @Binding var isMasked: Bool
+    let isCustom: Bool
+    let isPlaceholderInUse: (String, String) -> Bool
+    let onRename: (String) -> Void
+    let onReset: () -> Void
     @State private var expanded = false
 
     var body: some View {
@@ -1567,15 +1742,17 @@ private struct ReplacementCard: View {
                         .buttonStyle(.plain).font(.caption).foregroundStyle(color)
                 }
             }
-            HStack(spacing: 8) {
-                Image(systemName: isMasked ? "arrow.turn.down.right" : "eye").foregroundStyle(isMasked ? color : .secondary)
-                Text(isMasked ? entry.replacement : "Keep original")
-                    .font(.system(.callout, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(isMasked ? color : .secondary).textSelection(.enabled)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(isMasked ? color.opacity(0.08) : Color.gray.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+            EditablePlaceholderBar(
+                placeholder: entry.replacement,
+                originalValue: entry.original,
+                isMasked: isMasked,
+                canEdit: isMasked && !entry.original.isEmpty,
+                isCustom: isCustom,
+                color: color,
+                isPlaceholderInUse: isPlaceholderInUse,
+                onSave: onRename,
+                onReset: onReset
+            )
         }
         .padding(14)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 11))

@@ -144,20 +144,41 @@ enum Masker {
         return String(inner[..<underscore])
     }
 
+    static func normalizedCustomPlaceholder(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("[") { trimmed.removeFirst() }
+        if trimmed.hasSuffix("]") { trimmed.removeLast() }
+        trimmed = trimmed.trimmingCharacters(in: .whitespacesAndNewlines)
+        trimmed = trimmed.replacingOccurrences(of: "[", with: "")
+            .replacingOccurrences(of: "]", with: "")
+        let collapsed = trimmed
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: "_")
+        guard !collapsed.isEmpty else { return nil }
+        return "[\(collapsed)]"
+    }
+
     static func nextPlaceholder(
         for kind: String,
         original: String,
         counts: inout [String: Int],
-        reservedPlaceholders: [String: String]
+        reservedPlaceholders: [String: String],
+        customPlaceholders: [String: String] = [:]
     ) -> String {
+        if !original.isEmpty, let custom = customPlaceholders[original], !custom.isEmpty {
+            return custom
+        }
         if !original.isEmpty,
            let matched = reservedPlaceholders.first(where: {
                $0.value == original && placeholderKind($0.key) == kind
            }) {
             return matched.key
         }
+        let reservedCustomTargets = customPlaceholders.isEmpty ? Set<String>() : Set(customPlaceholders.values)
         var next = counts[kind, default: 0] + 1
-        while reservedPlaceholders["[\(kind)_\(next)]"] != nil {
+        while reservedPlaceholders["[\(kind)_\(next)]"] != nil
+                || reservedCustomTargets.contains("[\(kind)_\(next)]") {
             next += 1
         }
         counts[kind] = next
@@ -167,7 +188,8 @@ enum Masker {
     static func mask(_ input: String, custom: String, automatic: Bool = true,
                      excluded: Set<String> = [], regexRules: [RegexRule] = [],
                      detectNames: Bool = false,
-                     reservedPlaceholders: [String: String] = [:]) -> MaskResult {
+                     reservedPlaceholders: [String: String] = [:],
+                     customPlaceholders: [String: String] = [:]) -> MaskResult {
         var text = input
         var counts: [String: Int] = [:]
         var replacements: [String: String] = [:]
@@ -182,7 +204,9 @@ enum Masker {
             for previous in pending.reversed() {
                 original = original.replacingOccurrences(of: previous.sentinel, with: previous.original)
             }
-            let label = nextPlaceholder(for: kind, original: original, counts: &counts, reservedPlaceholders: reservedPlaceholders)
+            let label = nextPlaceholder(for: kind, original: original, counts: &counts,
+                                        reservedPlaceholders: reservedPlaceholders,
+                                        customPlaceholders: customPlaceholders)
             let sentinel = prefix + String(UnicodeScalar(0xF0000 + pending.count)!) + prefix
             replacements[key] = sentinel
             pending.append((sentinel, label, original, kind))

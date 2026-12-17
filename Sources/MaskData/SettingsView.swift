@@ -80,6 +80,14 @@ struct SettingsView: View {
                     .buttonStyle(ActionButtonStyle())
                 }
 
+                sectionCard(title: "Projects", systemImage: "folder") {
+                    Toggle("Autosave opened projects", isOn: $prefs.autosaveProjects)
+                        .toggleStyle(ThemeToggleStyle())
+                    Text("Automatically saves changes to .ghostpaste files after a short pause. Untitled projects still ask before closing.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 sectionCard(title: "Export Defaults", systemImage: "square.and.arrow.up") {
                     HStack {
                         Text("Default PDF resolution").font(.callout)
