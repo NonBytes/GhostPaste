@@ -1526,28 +1526,59 @@ struct ContentView: View {
     private func runLocalAIAssist() {
         let maskedSnapshot = result.text
         let sourceSnapshot = source
+        let customRenameCandidates = result.replacements.filter {
+            ($0.kind == "CUSTOM" || $0.kind == "SECRET" || $0.kind == "NUMBER")
+                && customPlaceholders[$0.original] == nil
+        }
         Task {
             let suggestions = await LocalAIManager.shared.suggestSensitiveValues(
                 in: maskedSnapshot,
                 originalSource: sourceSnapshot
             )
             guard source == sourceSnapshot else { return }
-            guard !suggestions.isEmpty else {
-                QuickMaskHUD.shared.show("AI Assist: no missed values found")
-                return
-            }
-            prefs.pushCustomUndo()
-            for item in suggestions {
-                prefs.custom = CustomWords.merging(item.value, into: prefs.custom)
-                if customPlaceholders[item.value] == nil,
-                   let normalized = Masker.normalizedCustomPlaceholder(item.label),
-                   !isPlaceholderInUse(normalized, excludingOriginal: item.value) {
-                    customPlaceholders[item.value] = normalized
+
+            var addedCount = 0
+            if !suggestions.isEmpty {
+                prefs.pushCustomUndo()
+                for item in suggestions {
+                    prefs.custom = CustomWords.merging(item.value, into: prefs.custom)
+                    if customPlaceholders[item.value] == nil,
+                       let normalized = Masker.normalizedCustomPlaceholder(item.label),
+                       !isPlaceholderInUse(normalized, excludingOriginal: item.value) {
+                        customPlaceholders[item.value] = normalized
+                    }
+                    addedCount += 1
                 }
             }
-            masking.update(maskInput)
-            markProjectDirty()
-            QuickMaskHUD.shared.show("AI Assist: masked \(suggestions.count) value\(suggestions.count == 1 ? "" : "s")")
+
+            var renamedCount = 0
+            if !customRenameCandidates.isEmpty {
+                let renameMap = await LocalAIManager.shared.suggestPlaceholderRenames(
+                    for: customRenameCandidates.map(\.replacement),
+                    in: maskedSnapshot
+                )
+                guard source == sourceSnapshot else { return }
+                for candidate in customRenameCandidates {
+                    if let suggestedLabel = renameMap[candidate.replacement],
+                       let normalized = Masker.normalizedCustomPlaceholder(suggestedLabel),
+                       normalized != candidate.replacement,
+                       !isPlaceholderInUse(normalized, excludingOriginal: candidate.original) {
+                        customPlaceholders[candidate.original] = normalized
+                        renamedCount += 1
+                    }
+                }
+            }
+
+            if addedCount > 0 || renamedCount > 0 {
+                masking.update(maskInput)
+                markProjectDirty()
+                var parts: [String] = []
+                if addedCount > 0 { parts.append("masked \(addedCount)") }
+                if renamedCount > 0 { parts.append("renamed \(renamedCount)") }
+                QuickMaskHUD.shared.show("AI Assist: \(parts.joined(separator: ", "))")
+            } else {
+                QuickMaskHUD.shared.show("AI Assist: no changes needed")
+            }
         }
     }
 

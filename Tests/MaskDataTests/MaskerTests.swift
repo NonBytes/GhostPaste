@@ -317,3 +317,23 @@ import Testing
         LocalAISuggestion(value: "4499", label: "DOOR_PIN")
     ])
 }
+
+@Test func localAIParseRenameSuggestionsKeepsUncertainAndFiltersInvalid() {
+    let raw = """
+    > Placeholders: [CUSTOM_1], [SECRET_1], [NUMBER_1]
+    ```json
+    [
+      {"placeholder": "[CUSTOM_1]", "label": "customer name"},
+      {"placeholder": "[SECRET_1]", "label": "KEEP"},
+      {"placeholder": "[NUMBER_1]", "label": "NONE"},
+      {"placeholder": "[OTHER_1]", "label": "IGNORED"}
+    ]
+    ```
+    [ Prompt: 5000.0 t/s | Generation: 300.0 t/s ]
+    """
+    let parsed = LocalAIManager.parseRenameSuggestions(
+        from: raw,
+        allowedPlaceholders: ["[CUSTOM_1]", "[SECRET_1]", "[NUMBER_1]"]
+    )
+    #expect(parsed == ["[CUSTOM_1]": "CUSTOMER_NAME"])
+}

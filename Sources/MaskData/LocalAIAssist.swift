@@ -6,6 +6,11 @@ struct LocalAISuggestion: Codable, Equatable, Sendable {
     let label: String
 }
 
+struct LocalAIRenameSuggestion: Codable, Equatable, Sendable {
+    let placeholder: String
+    let label: String
+}
+
 @MainActor @Observable final class LocalAIManager {
     static let shared = LocalAIManager()
 
@@ -146,6 +151,31 @@ struct LocalAISuggestion: Codable, Equatable, Sendable {
         return Self.parseSuggestions(from: raw, sourceText: originalSource)
     }
 
+    func suggestPlaceholderRenames(for placeholders: [String], in maskedText: String) async -> [String: String] {
+        refreshStatus()
+        guard isReady,
+              let cli = runtimePath,
+              !placeholders.isEmpty,
+              !maskedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return [:]
+        }
+        isScanning = true
+        defer { isScanning = false }
+
+        let clipped = String(maskedText.prefix(2500))
+        let list = placeholders.prefix(15).joined(separator: ", ")
+        let systemPrompt = """
+        Suggest a short UPPER_SNAKE_CASE label ONLY for placeholders whose meaning is clearly obvious from the surrounding text (e.g. CUSTOMER_NAME, DOOR_PIN, DB_HOST). If not clearly obvious, omit it. Output ONLY a JSON array like [{"placeholder":"[CUSTOM_1]","label":"CUSTOMER_NAME"}], or [] if none.
+        """
+        let userPrompt = "Placeholders: \(list)\nText:\n\(clipped)"
+        let modelPath = modelFileURL.path
+        let raw = await Task.detached(priority: .userInitiated) {
+            Self.runLlamaCLI(executable: cli, modelPath: modelPath, systemPrompt: systemPrompt, userPrompt: userPrompt)
+        }.value
+        guard let raw else { return [:] }
+        return Self.parseRenameSuggestions(from: raw, allowedPlaceholders: Set(placeholders))
+    }
+
     nonisolated private static func runLlamaCLI(executable: String, modelPath: String, systemPrompt: String, userPrompt: String) -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
@@ -241,6 +271,70 @@ struct LocalAISuggestion: Codable, Equatable, Sendable {
                 if text[idx] == "{",
                    let data = String(text[idx...end]).data(using: .utf8),
                    let single = try? decoder.decode(LocalAISuggestion.self, from: data) {
+                    return [single]
+                }
+                idx = text.index(after: idx)
+            }
+        }
+        return nil
+    }
+
+    nonisolated static func parseRenameSuggestions(from rawOutput: String, allowedPlaceholders: Set<String>) -> [String: String] {
+        var cleaned = rawOutput
+        if let footer = cleaned.range(of: "[ Prompt:") {
+            cleaned = String(cleaned[..<footer.lowerBound])
+        }
+        if let assistantTag = cleaned.range(of: "<|im_start|>assistant", options: .backwards) {
+            cleaned = String(cleaned[assistantTag.upperBound...])
+        }
+        let ignoredLabels: Set<String> = [
+            "KEEP", "NONE", "UNKNOWN", "SAME", "UNCHANGED", "CUSTOM", "SECRET", "NUMBER", "AI_MASK", "SHORT_UPPER_TAG"
+        ]
+        let decoder = JSONDecoder()
+        var decoded: [LocalAIRenameSuggestion] = []
+        if let fence = cleaned.range(of: "```json", options: [.backwards, .caseInsensitive]) {
+            let afterFence = String(cleaned[fence.upperBound...])
+            let body = afterFence.components(separatedBy: "```").first ?? afterFence
+            if let arr = decodeRenameArrayOrObject(in: body, using: decoder) {
+                decoded = arr
+            }
+        }
+        if decoded.isEmpty, let arr = decodeRenameArrayOrObject(in: cleaned, using: decoder) {
+            decoded = arr
+        }
+        var result: [String: String] = [:]
+        for item in decoded {
+            let placeholder = item.placeholder.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard allowedPlaceholders.contains(placeholder), result[placeholder] == nil else { continue }
+            let rawLabel = item.label
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .uppercased()
+                .replacingOccurrences(of: " ", with: "_")
+            let cleanedLabel = String(rawLabel.filter { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "_" }.prefix(24))
+            guard cleanedLabel.count >= 3, !ignoredLabels.contains(cleanedLabel) else { continue }
+            result[placeholder] = cleanedLabel
+        }
+        return result
+    }
+
+    nonisolated private static func decodeRenameArrayOrObject(in text: String, using decoder: JSONDecoder) -> [LocalAIRenameSuggestion]? {
+        if let end = text.lastIndex(of: "]") {
+            var idx = text.startIndex
+            while idx <= end {
+                if text[idx] == "[",
+                   let data = String(text[idx...end]).data(using: .utf8),
+                   let array = try? decoder.decode([LocalAIRenameSuggestion].self, from: data) {
+                    return array
+                }
+                idx = text.index(after: idx)
+            }
+        }
+        if let end = text.lastIndex(of: "}") {
+            var idx = text.startIndex
+            while idx <= end {
+                if text[idx] == "{",
+                   let data = String(text[idx...end]).data(using: .utf8),
+                   let single = try? decoder.decode(LocalAIRenameSuggestion.self, from: data) {
                     return [single]
                 }
                 idx = text.index(after: idx)
