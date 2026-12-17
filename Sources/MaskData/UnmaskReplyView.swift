@@ -166,6 +166,14 @@ struct UnmaskReplyView: View {
                 .padding(.horizontal, -20)
             }
             Divider()
+            HStack(spacing: 8) {
+                Button("Import…", systemImage: "square.and.arrow.down", action: importMappings)
+                    .buttonStyle(ActionButtonStyle())
+                Button("Export…", systemImage: "square.and.arrow.up", action: exportMappings)
+                    .buttonStyle(ActionButtonStyle())
+                    .disabled(activeMappings.isEmpty)
+                Spacer(minLength: 0)
+            }
             Label("Matched placeholders in reply are highlighted", systemImage: "info.circle")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -242,6 +250,30 @@ struct UnmaskReplyView: View {
                 .keyboardShortcut("c")
                 .disabled(result.text.isEmpty)
             }
+        }
+    }
+
+    private func exportMappings() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "GhostPaste-Mappings.json"
+        panel.message = "Warning: This file contains unmasked original values. Store it securely."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? RulesStore.exportUnmaskData(mappings: activeMappings) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private func importMappings() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url,
+              let data = try? Data(contentsOf: url),
+              let imported = try? RulesStore.importUnmaskMappings(from: data),
+              !imported.isEmpty else { return }
+        var seen = Set(prefs.lastUnmaskMappings.map(\.placeholder))
+        for item in imported where seen.insert(item.placeholder).inserted {
+            prefs.lastUnmaskMappings.append(item)
         }
     }
 }

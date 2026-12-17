@@ -332,4 +332,27 @@ final class NewFeaturesTests: XCTestCase {
         XCTAssertEqual(synced[1].resolvedLabel, "[EMAIL_1]")
         XCTAssertEqual(synced[2].resolvedLabel, "[Manual_1]")
     }
+
+    func testUnmaskProfileExportAndImportRoundTripsAndDeduplicates() throws {
+        let mappings = [
+            UnmaskMapping(placeholder: "[IP_1]", original: "10.0.0.1", source: "Text"),
+            UnmaskMapping(placeholder: "[SECRET_1]", original: "sk-123", source: "Image")
+        ]
+        let data = try RulesStore.exportUnmaskData(mappings: mappings)
+        let imported = try RulesStore.importUnmaskMappings(from: data)
+        XCTAssertEqual(imported, mappings)
+
+        let rawJSON = """
+        {
+          "version": 1,
+          "mappings": [
+            { "placeholder": "[EMAIL_1]", "original": "a@example.com" },
+            { "placeholder": "[EMAIL_1]", "original": "dup@example.com" },
+            { "placeholder": "", "original": "ignored" }
+          ]
+        }
+        """.data(using: .utf8)!
+        let cleaned = try RulesStore.importUnmaskMappings(from: rawJSON)
+        XCTAssertEqual(cleaned, [UnmaskMapping(placeholder: "[EMAIL_1]", original: "a@example.com", source: "Imported")])
+    }
 }

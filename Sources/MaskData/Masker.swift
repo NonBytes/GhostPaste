@@ -22,11 +22,30 @@ struct MaskResult: Sendable {
     let segments: [MaskTextSegment]
 }
 
-struct UnmaskMapping: Identifiable, Hashable, Sendable {
+struct UnmaskMapping: Codable, Identifiable, Hashable, Sendable {
     let placeholder: String
     let original: String
     var source: String = ""
     var id: String { placeholder + "\u{0}" + original }
+
+    enum CodingKeys: String, CodingKey {
+        case placeholder
+        case original
+        case source
+    }
+
+    init(placeholder: String, original: String, source: String = "") {
+        self.placeholder = placeholder
+        self.original = original
+        self.source = source
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        placeholder = try container.decode(String.self, forKey: .placeholder)
+        original = try container.decode(String.self, forKey: .original)
+        source = try container.decodeIfPresent(String.self, forKey: .source) ?? ""
+    }
 }
 
 struct UnmaskReplyResult: Sendable, Equatable {
