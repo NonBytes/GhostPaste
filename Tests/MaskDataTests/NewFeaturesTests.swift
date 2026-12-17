@@ -320,16 +320,16 @@ final class NewFeaturesTests: XCTestCase {
 
     func testRedactionBoxSynchronizedLabelsAvoidsCollisionsAndReusesMatches() {
         let boxes = [
-            RedactionBox(label: "[EMAIL_1]", rect: .zero, originalText: "bob@example.com"),
-            RedactionBox(label: "[EMAIL_2]", rect: .zero, originalText: "alice@example.com"),
+            RedactionBox(label: "EMAIL", rect: .zero, originalText: "bob@example.com"),
+            RedactionBox(label: "EMAIL", rect: .zero, originalText: "alice@example.com"),
             RedactionBox(label: "Manual", rect: .zero, originalText: "")
         ]
         let synced = RedactionBox.synchronizedLabels(
             for: boxes,
             reservedPlaceholders: ["[EMAIL_1]": "alice@example.com"]
         )
-        XCTAssertEqual(synced[0].label, "[EMAIL_2]")
-        XCTAssertEqual(synced[1].label, "[EMAIL_1]")
-        XCTAssertEqual(synced[2].label, "Manual")
+        XCTAssertEqual(synced[0].resolvedLabel, "[EMAIL_2]")
+        XCTAssertEqual(synced[1].resolvedLabel, "[EMAIL_1]")
+        XCTAssertEqual(synced[2].resolvedLabel, "[Manual_1]")
     }
 }

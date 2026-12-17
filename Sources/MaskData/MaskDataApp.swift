@@ -236,8 +236,9 @@ final class AppPreferences {
                   let png = ImageRedaction.png(cgImage, boxes: boxes, style: .placeholder) else {
                 return (nil, 0, [])
             }
-            let mappings = boxes.filter { $0.enabled && !$0.label.isEmpty && !$0.originalText.isEmpty }.map {
-                UnmaskMapping(placeholder: $0.label, original: $0.originalText)
+            let mappings = zip(boxes, RedactionBox.placeholderLabels(for: boxes)).compactMap { box, label -> UnmaskMapping? in
+                guard box.enabled, !box.originalText.isEmpty else { return nil }
+                return UnmaskMapping(placeholder: label, original: box.originalText)
             }
             return (png, boxes.count, mappings)
         }.value
@@ -895,9 +896,11 @@ struct ContentView: View {
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
         switch targetMode {
         case .image:
-            return session.boxes
-                .filter { $0.enabled && !$0.label.isEmpty && !$0.originalText.isEmpty }
-                .map { UnmaskMapping(placeholder: $0.label, original: $0.originalText) }
+            let labels = RedactionBox.placeholderLabels(for: session.boxes, reservedPlaceholders: session.reservedPlaceholders)
+            return zip(session.boxes, labels).compactMap { box, label -> UnmaskMapping? in
+                guard box.enabled, !box.originalText.isEmpty else { return nil }
+                return UnmaskMapping(placeholder: label, original: box.originalText)
+            }
         case .text:
             return result.replacements
                 .filter(\.isMasked)

@@ -23,34 +23,16 @@ struct RedactionBox: Identifiable, Equatable {
     var rect: CGRect
     var enabled = true
     var originalText: String = ""
+    var resolvedLabel: String? = nil
 
-    /// Reassigns numbered placeholder labels (`[KIND_N]`) so identical values reuse any matching
+    /// Reassigns `resolvedLabel` (`[KIND_N]`) so identical values reuse any matching
     /// reserved placeholder and distinct values skip indices already reserved by another mode.
     static func synchronizedLabels(for boxes: [RedactionBox], reservedPlaceholders: [String: String]) -> [RedactionBox] {
         guard !boxes.isEmpty else { return boxes }
-        var assignedByKey: [String: String] = [:]
-        var usedLabels = Set(reservedPlaceholders.keys)
-        return boxes.map { box in
-            guard let kind = Masker.placeholderKind(box.label) else { return box }
+        let labels = placeholderLabels(for: boxes, reservedPlaceholders: reservedPlaceholders, ignoreResolved: true)
+        return zip(boxes, labels).map { box, label in
             var copy = box
-            let key = kind + ":" + box.originalText
-            if let existing = assignedByKey[key] {
-                copy.label = existing
-            } else if let matched = reservedPlaceholders.first(where: {
-                $0.value == box.originalText && Masker.placeholderKind($0.key) == kind
-            }) {
-                assignedByKey[key] = matched.key
-                copy.label = matched.key
-            } else {
-                var next = 1
-                while usedLabels.contains("[\(kind)_\(next)]") {
-                    next += 1
-                }
-                let label = "[\(kind)_\(next)]"
-                usedLabels.insert(label)
-                assignedByKey[key] = label
-                copy.label = label
-            }
+            copy.resolvedLabel = label
             return copy
         }
     }
@@ -74,14 +56,30 @@ struct RedactionBox: Identifiable, Equatable {
         return "\(label.replacingOccurrences(of: " · ", with: "_"))\u{0}\(originalText)"
     }
 
-    static func placeholderLabels(for boxes: [RedactionBox]) -> [String] {
+    static func placeholderLabels(for boxes: [RedactionBox], reservedPlaceholders: [String: String] = [:], ignoreResolved: Bool = false) -> [String] {
         var counts: [String: Int] = [:]
         var seen: [String: String] = [:]
+        let reservedKeys = Set(reservedPlaceholders.keys)
         return boxes.map { box in
+            if !ignoreResolved, reservedPlaceholders.isEmpty, let resolved = box.resolvedLabel {
+                return resolved
+            }
             if let key = box.groupKey, let existing = seen[key] { return existing }
             let kind = box.label.replacingOccurrences(of: " · ", with: "_")
-            counts[kind, default: 0] += 1
-            let label = "[\(kind)_\(counts[kind]!)]"
+            let label: String
+            if !box.originalText.isEmpty,
+               let matched = reservedPlaceholders.first(where: {
+                   $0.value == box.originalText && Masker.placeholderKind($0.key) == kind
+               }) {
+                label = matched.key
+            } else {
+                var next = counts[kind, default: 0] + 1
+                while reservedKeys.contains("[\(kind)_\(next)]") {
+                    next += 1
+                }
+                counts[kind] = next
+                label = "[\(kind)_\(next)]"
+            }
             if let key = box.groupKey { seen[key] = label }
             return label
         }
