@@ -67,7 +67,7 @@ enum Masker {
         ("SECRET", #"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+"#),
         // Letters-only boundaries (not \b) so keys like FORM_PASSWORD or AUTO_LOGIN_PASSWORD
         // still match; \b fails there because "_" counts as a word character.
-        ("SECRET", #"(?i)(?<![A-Za-z])(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|authorization|cookie|set-cookie)(?![A-Za-z])["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)"#),
+        ("SECRET", #"(?i)(?<![A-Za-z])(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|authorization|cookie|set-cookie)(?![A-Za-z])["']?\s*[:=]\s*((?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+))"#),
         ("SECRET", #"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16})\b"#),
         ("SECRET", #"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"#),
         // Versioned encrypted blobs, e.g. "v2:E78dlQqhx..." config values.
@@ -290,7 +290,10 @@ enum Masker {
         if automatic {
             for (kind, regex) in compiledRules {
                 for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
-                    guard let range = Range(match.range, in: text) else { continue }
+                    let targetNSRange = (match.numberOfRanges > 1 && match.range(at: 1).location != NSNotFound)
+                        ? match.range(at: 1)
+                        : match.range
+                    guard let range = Range(targetNSRange, in: text) else { continue }
                     let extended = extendedWrappedRange(range, in: text, kind: kind)
                     let value = String(text[extended])
                     let replacement = placeholder(value, kind: kind, at: extended.lowerBound)

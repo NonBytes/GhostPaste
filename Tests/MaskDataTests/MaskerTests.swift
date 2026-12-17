@@ -155,7 +155,7 @@ import Testing
 @Test func masksWrappedSecretAcrossNewlineWithoutEatingNextWord() {
     let input = "ข้อความปกติ\nPASSWORD=EC7A1F8E20E0409B028BC4D003F9AAF9834C5318\n62A5482B519D8D43B2D41D77 ข้อความถัดไป"
     let result = Masker.mask(input, custom: "")
-    #expect(result.text == "ข้อความปกติ\n[SECRET_1] ข้อความถัดไป")
+    #expect(result.text == "ข้อความปกติ\nPASSWORD=[SECRET_1] ข้อความถัดไป")
     #expect(!result.text.contains("62A5482B519D8D43B2D41D77"))
 }
 
@@ -222,7 +222,7 @@ import Testing
 @Test func smartPlaceholderNamingUsesCompoundKeysAndKeepsGenericSecret() {
     let input = "DB_NAME=prod_db API_KEY=sk_live_1234567890abcdef DB_SERVER=v2:abc12345 AUTO_LOGIN_PASSWORD=secret token=abcdef1234567890"
     let result = Masker.mask(input, custom: "", regexRules: RegexRule.presets, smartNaming: true)
-    #expect(result.text == "[DB_NAME_1] [API_KEY_1] DB_SERVER=[DB_SERVER_1] AUTO_LOGIN_[AUTO_LOGIN_PASSWORD_1] [SECRET_1]")
+    #expect(result.text == "[DB_NAME_1] API_KEY=[API_KEY_1] DB_SERVER=[DB_SERVER_1] AUTO_LOGIN_PASSWORD=[AUTO_LOGIN_PASSWORD_1] token=[SECRET_1]")
 }
 
 @Test func consecutiveIniLinesWithV2SecretsKeepLineBreaks() {
@@ -235,7 +235,7 @@ import Testing
     let result = Masker.mask(input, custom: "", smartNaming: true)
     #expect(result.text.components(separatedBy: "\n").count == 4)
     #expect(result.text == """
-    [SECRET_1]
+    PASSWORD=[SECRET_1]
     DB_SERVER=[DB_SERVER_1]
     USERNAME=[SECRET_2]
     DB_NAME=[DB_NAME_1]

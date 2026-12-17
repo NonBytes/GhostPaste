@@ -250,7 +250,7 @@ import UniformTypeIdentifiers
         OCRWord(range: ns.range(of: word), bounds: CGRect(x: 0.25+Double(index)*0.15, y: 0.5, width: 0.12, height: 0.05))
     }
     let line = OCRLine(text: text, bounds: bounds, words: words)
-    #expect(line.detected(custom: "", rules: []).first?.originalText == "password = supersecret")
+    #expect(line.detected(custom: "", rules: []).first?.originalText == "supersecret")
     let incomplete = OCRLine(text: text, bounds: bounds, words: Array(words.dropLast()))
     #expect(incomplete.detected(custom: "", rules: []).first?.originalText == text)
 }
@@ -268,12 +268,12 @@ import UniformTypeIdentifiers
     let second = OCRLine(text: secondHalf, bounds: secondBounds,
         words: [OCRWord(range: (secondHalf as NSString).range(of: secondHalf), bounds: secondBounds)])
 
-    #expect(first.detected(custom: "", rules: []).first?.originalText == firstHalf)
+    #expect(first.detected(custom: "", rules: []).first?.originalText == "EC7A1F8E20E0409B028BC4D003F9AAF983")
     #expect(second.detected(custom: "", rules: []).isEmpty)
 
     let boxes = [first, second].detectedBoxes(custom: "", rules: [])
     #expect(boxes.count == 2)
-    #expect(boxes.allSatisfy { $0.originalText == firstHalf + secondHalf })
+    #expect(boxes.allSatisfy { $0.originalText == "EC7A1F8E20E0409B028BC4D003F9AAF983" + secondHalf })
     #expect(RedactionBox.placeholderLabels(for: boxes) == ["[SECRET_1]", "[SECRET_1]"])
 }
 
@@ -303,7 +303,7 @@ import UniformTypeIdentifiers
 
     let boxes = [l1, l2, l3].detectedBoxes(custom: "", rules: []).sorted { $0.rect.minY < $1.rect.minY }
     #expect(boxes.count == 2)
-    #expect(boxes.allSatisfy { $0.originalText == "PASSWORD=EC7A1F8E20E0409B028BC4D003F9AAF9834C53186" })
+    #expect(boxes.allSatisfy { $0.originalText == "EC7A1F8E20E0409B028BC4D003F9AAF9834C53186" })
     #expect(RedactionBox.placeholderLabels(for: boxes) == ["[SECRET_1]", "[SECRET_1]"])
     // Line 1 box stays on the right half; line 2 box stays on the left half.
     #expect(boxes[0].rect.minX > 0.45)
@@ -345,7 +345,7 @@ import UniformTypeIdentifiers
 
     let boxes = [l1, l2, l3].detectedBoxes(custom: "", rules: [])
     #expect(boxes.count == 3)
-    #expect(boxes.allSatisfy { $0.originalText == p1 + p2 + p3 })
+    #expect(boxes.allSatisfy { $0.originalText == "AAAA1111" + p2 + p3 })
     #expect(RedactionBox.placeholderLabels(for: boxes) == ["[SECRET_1]", "[SECRET_1]", "[SECRET_1]"])
 }
 
