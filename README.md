@@ -13,9 +13,9 @@ Offline macOS SwiftUI app to mask customer data and secrets in text, screenshots
 
 ## Features
 
-- **Text, Image & Unmask tabs** — side-by-side original and masked preview (with proportional scroll sync in Text mode), color-matched grouped cards with per-area sub-cards, inline placeholder renaming (double-click & `Enter`), `Auto Name` from surrounding config keys, `Open File`, `Copy Original` / `Copy Selected`, table search/filter, undo/redo, and an **Unmask** tab to paste AI replies and restore `[PLACEHOLDER]` tokens back to original values locally (with synced numbering across Text & Image and **Import… / Export…** `.json` mappings).
+- **Text, Image & Unmask tabs** — side-by-side original and masked preview (with proportional scroll sync, synchronized line numbers, and blank-line alignment for collapsed multi-line masks in Text mode), **Find** (`⌘F` with `1/N` match counter) & **Jump to Line** (`⌘L`) popovers, color-matched grouped cards with sidebar search filters across all three tabs, inline placeholder renaming (double-click & `Enter`), `Auto Name` from surrounding config keys, `Open File`, `Copy Original`, table search/filter, undo/redo, and an **Unmask** tab with unresolved `[PLACEHOLDER]` warnings, click-card-to-reveal in restored output, and **Import… / Export…** `.json` mappings.
 - **Projects (`.ghostpaste`)** — save and reopen multi-day work (text, masked image + boxes, rules, and accumulated placeholder mappings) as LZFSE-compressed `.ghostpaste` files at any location you choose, with optional auto-save, quick switching via **Recent Projects**, and **Add Clipboard to Project** in the Menu Bar.
-- **Built-in & multi-line detection** — emails, Thai phone numbers, ID/long numbers, IPv4/IPv6, URLs, bare domains, value-only credentials (`PASSWORD=...`), JWTs, API keys, private-key blocks, optional on-device name/org detection (`NLTagger` + Thai hospital/organization patterns like `โรงพยาบาล…`, `บริษัท…`), and wrapped secrets/URLs across line breaks (per-line boxes in Image mode keep surrounding text visible).
+- **Built-in & multi-line detection** — emails, Thai phone numbers, 13-digit Thai National IDs (with checksum validation), long numbers, IPv4/IPv6, URLs, bare domains, quote-preserving value-only credentials across `.ini`/`.env`/JSON/YAML/SQL (`PASSWORD=...`, `"password": "..."`), JWTs, API keys, private-key blocks, optional on-device name/org detection (`NLTagger` + Thai hospital/organization patterns like `โรงพยาบาล…`, `บริษัท…`), and wrapped secrets/URLs across line breaks (per-line boxes in Image mode keep surrounding text visible).
 - **Local AI Assist (100% on-device, optional)** — enable **Qwen2.5-0.5B** in **Settings** to get an **AI Assist** button in both **Text** and **Image** (via OCR text) modes that scans for missed sensitive values and suggests clearer placeholder names.
   > **Privacy:** AI Assist runs **100% locally on your Mac**—no text, screenshots, or OCR data ever leave your device or get sent to any external AI/cloud service.
 - **Custom words, regex presets & JSON profiles** — exact-match word lists (`.txt`/`.text`), ICU regex rules with one-click presets (`CONFIG_ENV`, `CREDIT_CARD`, `UUID`, `BANK_ACCT`), **Import / Export Rules Profile (`.json`)**, and opt-in local persistence (`Save locally`).
@@ -25,25 +25,25 @@ Offline macOS SwiftUI app to mask customer data and secrets in text, screenshots
 
 ## Download
 
-Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://github.com/NonBytes/GhostPaste/releases), unzip, and move `GhostPaste.app` to Applications.
+Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://github.com/NonBytes/GhostPaste/releases), unzip, and move `GhostPaste.app` to Applications (or install via the bundled Homebrew Cask at [`Casks/ghostpaste.rb`](Casks/ghostpaste.rb)).
 
 > Prebuilt releases are ad-hoc signed (not notarized); approve once in **System Settings → Privacy & Security** if Gatekeeper prompts.
 
 ## Usage
 
 ### Text mode
-1. Paste, drop, or **Open File** in the original field (supports wrapped secrets/URLs across newlines).
-2. Review detected cards (double-click any placeholder to rename inline, toggle `Auto Name` or `Detect names & orgs (on-device)`), select text to **Add to custom mask**, or click **AI Assist** (optional local `Qwen2.5-0.5B`) to catch missed values.
-3. Copy masked text (`⌘C` / `⇧⌘C`, **Copy for AI**, **Copy Original**, or **Copy Selected**), then **Clear data** when finished.
+1. Paste, drop, or **Open File** in the original field (supports wrapped secrets/URLs across newlines, synchronized line numbers, **Find** `⌘F`, and **Jump to Line** `⌘L`).
+2. Review or filter detected cards (double-click any placeholder to rename inline, toggle `Auto Name` or `Detect names & orgs (on-device)`), select text to **Add to custom mask**, or click **AI Assist** (optional local `Qwen2.5-0.5B`) to catch missed values.
+3. Copy masked text (`⇧⌘C` / **Copy for AI** or **Copy Original**), then **Clear data** when finished.
 
 ### Image & PDF mode
 1. Paste (`⌘V`), drop onto the window or Dock icon, **Add Image**, or open (`⌘O`) one or more images or `.pdf` files.
-2. Review auto-detected boxes: click a mask (or its card/sub-card) to select, drag to move or resize via corner handles, left-drag empty space to draw a manual mask, right-drag to pan, scroll to zoom, or click **AI Assist** (when enabled in Settings) to scan OCR text locally with `Qwen2.5-0.5B`.
-3. Choose `Placeholder`, `Solid black`, `Blur`, or `Pixelate`, then **Copy for AI** (`⌘C`), **Export PNG**, **Export All…**, **Copy All**, or **Export PDF…**.
+2. Review or filter auto-detected boxes: click a mask (or its card/sub-card) to select, press `Delete` to remove, drag to move or resize via corner handles, left-drag empty space to draw a manual mask, right-drag or `Space`+drag to pan, scroll to zoom, toggle **Auto Name**, or click **AI Assist** (when enabled in Settings) to scan OCR text locally with `Qwen2.5-0.5B`.
+3. Choose `Placeholder`, `Solid black`, `Blur`, or `Pixelate`, then **Copy for AI** (`⇧⌘C`), **Export PNG**, **Export All…**, **Copy All**, or **Export PDF…**.
 
 ### Unmask tab & Projects
 1. Placeholders stay synchronized across **Text** and **Image** (and across pasted snippets until **Clear data** or **New Project**) so distinct values never collide.
-2. Switch to **Unmask** at the top, paste the AI's reply, verify against the sorted **Active mappings** sidebar, and **Copy restored** (`⌘C`).
+2. Switch to **Unmask** at the top, paste the AI's reply, check for any orange unresolved `[PLACEHOLDER]` warnings, click any card in **Active mappings** (with search filter) to jump to it in **Restored output**, and **Copy restored** (`⇧⌘C`).
 3. Use the **Project** menu in the header to **Save Project…** (`.ghostpaste` compressed file), switch via **Recent Projects**, or click **Add Clipboard to Project** in the Menu Bar while a project is open.
 
 ### Menu Bar Quick Mask
