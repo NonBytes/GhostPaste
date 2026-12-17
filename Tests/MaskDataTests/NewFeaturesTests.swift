@@ -361,6 +361,11 @@ final class NewFeaturesTests: XCTestCase {
             .appendingPathComponent("GhostPaste-ProjectTest-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
+        let fileURL = dir.appendingPathComponent("Ticket4821.ghostpaste")
+        let suiteName = "GhostPaste-ProjectTest-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let sampleBox = SavedRedactionBox(box: RedactionBox(
             label: "IP",
             rect: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.1),
@@ -381,15 +386,14 @@ final class NewFeaturesTests: XCTestCase {
             maskStyleRaw: MaskStyle.solid.rawValue
         )
 
-        try ProjectStore.save(project, in: dir)
-        let listed = ProjectStore.list(in: dir)
-        XCTAssertEqual(listed.count, 1)
-        XCTAssertEqual(listed[0].id, project.id)
-        XCTAssertEqual(listed[0].name, "Ticket 4821")
-        XCTAssertEqual(listed[0].mappingCount, 1)
-        XCTAssertTrue(listed[0].hasImage)
+        try ProjectStore.save(project, to: fileURL)
+        let recents = ProjectStore.recordRecent(project, url: fileURL, defaults: defaults)
+        XCTAssertEqual(recents.count, 1)
+        XCTAssertEqual(recents[0].id, project.id)
+        XCTAssertEqual(recents[0].name, "Ticket 4821")
+        XCTAssertEqual(recents[0].url, fileURL)
 
-        let loaded = try ProjectStore.load(id: project.id, in: dir)
+        let loaded = try ProjectStore.load(from: fileURL)
         XCTAssertEqual(loaded, project)
 
         let exported = try ProjectStore.exportData(project)
@@ -397,8 +401,8 @@ final class NewFeaturesTests: XCTestCase {
         let imported = try ProjectStore.importProject(from: exported)
         XCTAssertEqual(imported, project)
 
-        ProjectStore.delete(id: project.id, in: dir)
-        XCTAssertTrue(ProjectStore.list(in: dir).isEmpty)
+        let remaining = ProjectStore.removeRecent(url: fileURL, defaults: defaults)
+        XCTAssertTrue(remaining.isEmpty)
     }
 
     @MainActor

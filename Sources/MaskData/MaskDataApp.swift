@@ -964,11 +964,10 @@ struct ContentView: View {
         projects.onNewProject = newProject
         projects.onSaveProject = { saveCurrentProject(saveAs: false) }
         projects.onSaveProjectAs = { saveCurrentProject(saveAs: true) }
-        projects.onOpenSavedProject = openSavedProject
-        projects.onOpenProjectFile = openProjectFileFromPanel
-        projects.onExportProjectFile = exportProjectFile
+        projects.onOpenProject = openProjectFileFromPanel
+        projects.onOpenRecentProject = { recent in openProjectFile(at: recent.url) }
         projects.onRenameProject = renameCurrentProject
-        projects.onDeleteProject = deleteProject
+        projects.onDeleteProject = deleteCurrentProject
     }
 
     private func newProject() {
@@ -980,6 +979,7 @@ struct ContentView: View {
         copied = false
         prefs.lastUnmaskMappings = []
         projects.activeProjectID = nil
+        projects.activeProjectURL = nil
         projects.activeProjectName = "Untitled Project"
         projects.isDirty = false
         restoringProject = false
@@ -1002,93 +1002,90 @@ struct ContentView: View {
     }
 
     private func saveCurrentProject(saveAs: Bool) {
-        let targetID: UUID
-        let targetName: String
-        if !saveAs, let existingID = projects.activeProjectID {
-            targetID = existingID
-            targetName = projects.activeProjectName
-        } else {
-            let suggested: String
-            if saveAs {
-                suggested = projects.activeProjectID == nil && projects.activeProjectName == "Untitled Project"
-                    ? "Project \(projects.savedProjects.count + 1)"
-                    : "\(projects.activeProjectName) Copy"
-            } else if projects.activeProjectName != "Untitled Project" {
-                suggested = projects.activeProjectName
-            } else {
-                suggested = "Project \(projects.savedProjects.count + 1)"
-            }
-            guard let entered = promptProjectName(title: saveAs ? "Save Project As" : "Save Project", defaultName: suggested) else { return }
-            targetID = UUID()
-            targetName = entered
+        if !saveAs, let url = projects.activeProjectURL, let existingID = projects.activeProjectID {
+            let project = snapshotProject(id: existingID, name: projects.activeProjectName)
+            do {
+                try ProjectStore.save(project, to: url)
+                projects.isDirty = false
+                projects.recentProjects = ProjectStore.recordRecent(project, url: url)
+            } catch {}
+            return
         }
+
+        let suggestedBase: String
+        if saveAs {
+            suggestedBase = projects.activeProjectName == "Untitled Project"
+                ? "Project \(projects.recentProjects.count + 1)"
+                : "\(projects.activeProjectName) Copy"
+        } else if projects.activeProjectName != "Untitled Project" {
+            suggestedBase = projects.activeProjectName
+        } else {
+            suggestedBase = "Project \(projects.recentProjects.count + 1)"
+        }
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "ghostpaste") ?? .json]
+        panel.nameFieldStringValue = "\(suggestedBase).ghostpaste"
+        panel.message = "Choose where to save this GhostPaste project."
+        if let currentURL = projects.activeProjectURL {
+            panel.directoryURL = currentURL.deletingLastPathComponent()
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let targetName = url.deletingPathExtension().lastPathComponent
+        let targetID = saveAs ? UUID() : (projects.activeProjectID ?? UUID())
         let project = snapshotProject(id: targetID, name: targetName)
         do {
-            try ProjectStore.save(project)
+            try ProjectStore.save(project, to: url)
             projects.activeProjectID = project.id
+            projects.activeProjectURL = url
             projects.activeProjectName = project.name
             projects.isDirty = false
-            projects.refreshList()
-        } catch {
-            // Ignore write errors cleanly without crashing UI.
-        }
+            projects.recentProjects = ProjectStore.recordRecent(project, url: url)
+        } catch {}
     }
 
     private func renameCurrentProject() {
         guard let entered = promptProjectName(title: "Rename Project", defaultName: projects.activeProjectName) else { return }
         projects.activeProjectName = entered
-        if let activeID = projects.activeProjectID {
+        if let url = projects.activeProjectURL, let activeID = projects.activeProjectID {
             let project = snapshotProject(id: activeID, name: entered)
-            try? ProjectStore.save(project)
+            try? ProjectStore.save(project, to: url)
             projects.isDirty = false
-            projects.refreshList()
+            projects.recentProjects = ProjectStore.recordRecent(project, url: url)
         } else {
             projects.isDirty = true
         }
     }
 
-    private func openSavedProject(_ id: UUID) {
-        guard let project = try? ProjectStore.load(id: id) else { return }
-        applyProject(project)
-    }
-
     private func openProjectFileFromPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
+        panel.allowedContentTypes = [.init(filenameExtension: "ghostpaste") ?? .json, .json]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         openProjectFile(at: url)
     }
 
     private func openProjectFile(at url: URL) {
-        guard let data = try? Data(contentsOf: url),
-              let project = try? ProjectStore.importProject(from: data) else { return }
-        applyProject(project)
-    }
-
-    private func exportProjectFile() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "\(projects.activeProjectName).ghostpaste"
-        panel.message = "Project files store unmasked text, images, and placeholder mappings. Keep them in a secure location."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let id = projects.activeProjectID ?? UUID()
-        let project = snapshotProject(id: id, name: projects.activeProjectName)
-        guard let data = try? ProjectStore.exportData(project) else { return }
-        try? data.write(to: url, options: .atomic)
-    }
-
-    private func deleteProject(_ id: UUID) {
-        ProjectStore.delete(id: id)
-        if projects.activeProjectID == id {
-            projects.activeProjectID = nil
-            projects.activeProjectName = "Untitled Project"
-            projects.isDirty = false
+        guard let project = try? ProjectStore.load(from: url) else {
+            projects.recentProjects = ProjectStore.removeRecent(url: url)
+            return
         }
-        projects.refreshList()
+        applyProject(project, url: url)
     }
 
-    private func applyProject(_ project: GhostPasteProject) {
+    private func deleteCurrentProject() {
+        if let url = projects.activeProjectURL {
+            try? FileManager.default.removeItem(at: url)
+            projects.recentProjects = ProjectStore.removeRecent(url: url)
+        }
+        projects.activeProjectID = nil
+        projects.activeProjectURL = nil
+        projects.activeProjectName = "Untitled Project"
+        projects.isDirty = false
+    }
+
+    private func applyProject(_ project: GhostPasteProject, url: URL) {
         restoringProject = true
         source = project.textSource
         editedOutput = nil
@@ -1100,8 +1097,10 @@ struct ContentView: View {
         let boxes = project.imageBoxes.map(\.redactionBox)
         session.restore(imageData: project.imagePNGData, boxes: boxes, style: style)
         projects.activeProjectID = project.id
+        projects.activeProjectURL = url
         projects.activeProjectName = project.name
         projects.isDirty = false
+        projects.recentProjects = ProjectStore.recordRecent(project, url: url)
         masking.update(maskInput)
         restoringProject = false
     }
@@ -1585,32 +1584,31 @@ struct WorkspaceHeader: View {
             }
             Spacer(minLength: 12)
             Menu {
-                Button("Save Project", systemImage: "square.and.arrow.down") { projects.onSaveProject() }
+                Button("Save Project…", systemImage: "square.and.arrow.down") { projects.onSaveProject() }
                 Button("Save Project As…", systemImage: "doc.badge.plus") { projects.onSaveProjectAs() }
                 Button("Rename Project…", systemImage: "pencil") { projects.onRenameProject() }
                 Divider()
                 Button("New Project", systemImage: "plus.square") { projects.onNewProject() }
-                Button("Open Project File…", systemImage: "folder") { projects.onOpenProjectFile() }
-                Button("Export Project File…", systemImage: "square.and.arrow.up") { projects.onExportProjectFile() }
-                if !projects.savedProjects.isEmpty {
+                Button("Open Project…", systemImage: "folder") { projects.onOpenProject() }
+                if !projects.recentProjects.isEmpty {
                     Divider()
-                    Section("Saved Projects") {
-                        ForEach(projects.savedProjects) { summary in
+                    Section("Recent Projects") {
+                        ForEach(projects.recentProjects) { recent in
                             Button {
-                                projects.onOpenSavedProject(summary.id)
+                                projects.onOpenRecentProject(recent)
                             } label: {
                                 Label(
-                                    summary.name,
-                                    systemImage: summary.id == projects.activeProjectID ? "checkmark.circle.fill" : "doc.text"
+                                    recent.name,
+                                    systemImage: recent.url == projects.activeProjectURL ? "checkmark.circle.fill" : "doc.text"
                                 )
                             }
                         }
                     }
-                    if let activeID = projects.activeProjectID {
-                        Divider()
-                        Button("Delete Current Project", systemImage: "trash", role: .destructive) {
-                            projects.onDeleteProject(activeID)
-                        }
+                }
+                if projects.activeProjectURL != nil {
+                    Divider()
+                    Button("Delete Project File", systemImage: "trash", role: .destructive) {
+                        projects.onDeleteProject()
                     }
                 }
             } label: {

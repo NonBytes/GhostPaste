@@ -43,66 +43,30 @@ struct GhostPasteProject: Codable, Identifiable, Equatable, Sendable {
     var maskStyleRaw = MaskStyle.placeholder.rawValue
 }
 
-struct ProjectSummary: Identifiable, Equatable, Sendable {
+struct RecentProject: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
-    let name: String
-    let updatedAt: Date
-    let mappingCount: Int
-    let hasImage: Bool
+    var name: String
+    var path: String
+    var updatedAt: Date
+
+    var url: URL { URL(fileURLWithPath: path) }
 }
 
 enum ProjectStore {
-    static var defaultDirectory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("RedactLens/Projects", isDirectory: true)
-    }
+    private static let compressedMagic = Data("GPZ1".utf8)
+    private static let recentsKey = "recentGhostPasteProjects"
 
-    static func save(_ project: GhostPasteProject, in directory: URL? = nil) throws {
-        let dir = directory ?? defaultDirectory
+    static func save(_ project: GhostPasteProject, to url: URL) throws {
+        let dir = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let data = try exportData(project)
-        let file = dir.appendingPathComponent("\(project.id.uuidString).ghostpaste")
-        try data.write(to: file, options: .atomic)
+        try data.write(to: url, options: .atomic)
     }
 
-    static func load(id: UUID, in directory: URL? = nil) throws -> GhostPasteProject {
-        let dir = directory ?? defaultDirectory
-        let file = dir.appendingPathComponent("\(id.uuidString).ghostpaste")
-        let data = try Data(contentsOf: file)
+    static func load(from url: URL) throws -> GhostPasteProject {
+        let data = try Data(contentsOf: url)
         return try importProject(from: data)
     }
-
-    static func list(in directory: URL? = nil) -> [ProjectSummary] {
-        let dir = directory ?? defaultDirectory
-        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
-            return []
-        }
-        return files
-            .filter { $0.pathExtension == "ghostpaste" }
-            .compactMap { url -> ProjectSummary? in
-                guard let data = try? Data(contentsOf: url),
-                      let project = try? importProject(from: data) else {
-                    return nil
-                }
-                return ProjectSummary(
-                    id: project.id,
-                    name: project.name,
-                    updatedAt: project.updatedAt,
-                    mappingCount: project.unmaskMappings.count,
-                    hasImage: project.imagePNGData != nil
-                )
-            }
-            .sorted { $0.updatedAt > $1.updatedAt }
-    }
-
-    static func delete(id: UUID, in directory: URL? = nil) {
-        let dir = directory ?? defaultDirectory
-        let file = dir.appendingPathComponent("\(id.uuidString).ghostpaste")
-        try? FileManager.default.removeItem(at: file)
-    }
-
-    private static let compressedMagic = Data("GPZ1".utf8)
 
     static func exportData(_ project: GhostPasteProject) throws -> Data {
         let encoder = JSONEncoder()
@@ -126,6 +90,34 @@ enum ProjectStore {
         return try decoder.decode(GhostPasteProject.self, from: jsonData)
     }
 
+    static func loadRecents(defaults: UserDefaults = .standard) -> [RecentProject] {
+        guard let data = defaults.data(forKey: recentsKey),
+              let items = try? JSONDecoder().decode([RecentProject].self, from: data) else {
+            return []
+        }
+        return items
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    static func recordRecent(_ project: GhostPasteProject, url: URL, defaults: UserDefaults = .standard) -> [RecentProject] {
+        var items = loadRecents(defaults: defaults).filter { $0.path != url.path && $0.id != project.id }
+        items.insert(RecentProject(id: project.id, name: project.name, path: url.path, updatedAt: project.updatedAt), at: 0)
+        if items.count > 12 { items = Array(items.prefix(12)) }
+        if let data = try? JSONEncoder().encode(items) {
+            defaults.set(data, forKey: recentsKey)
+        }
+        return items
+    }
+
+    static func removeRecent(url: URL, defaults: UserDefaults = .standard) -> [RecentProject] {
+        let items = loadRecents(defaults: defaults).filter { $0.path != url.path }
+        if let data = try? JSONEncoder().encode(items) {
+            defaults.set(data, forKey: recentsKey)
+        }
+        return items
+    }
+
     static func pngData(from image: CGImage) -> Data? {
         NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
@@ -133,24 +125,24 @@ enum ProjectStore {
 
 @MainActor @Observable final class ProjectCoordinator {
     var activeProjectID: UUID?
+    var activeProjectURL: URL?
     var activeProjectName = "Untitled Project"
-    var savedProjects: [ProjectSummary] = []
+    var recentProjects: [RecentProject] = []
     var isDirty = false
 
     @ObservationIgnored var onNewProject: () -> Void = {}
     @ObservationIgnored var onSaveProject: () -> Void = {}
     @ObservationIgnored var onSaveProjectAs: () -> Void = {}
-    @ObservationIgnored var onOpenSavedProject: (UUID) -> Void = { _ in }
-    @ObservationIgnored var onOpenProjectFile: () -> Void = {}
-    @ObservationIgnored var onExportProjectFile: () -> Void = {}
+    @ObservationIgnored var onOpenProject: () -> Void = {}
+    @ObservationIgnored var onOpenRecentProject: (RecentProject) -> Void = { _ in }
     @ObservationIgnored var onRenameProject: () -> Void = {}
-    @ObservationIgnored var onDeleteProject: (UUID) -> Void = { _ in }
+    @ObservationIgnored var onDeleteProject: () -> Void = {}
 
     init() {
         refreshList()
     }
 
     func refreshList() {
-        savedProjects = ProjectStore.list()
+        recentProjects = ProjectStore.loadRecents()
     }
 }
