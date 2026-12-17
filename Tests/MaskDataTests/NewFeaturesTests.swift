@@ -254,4 +254,55 @@ final class NewFeaturesTests: XCTestCase {
         RedactLensAppDelegate.allowQuit = true
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
     }
+
+    func testUnmaskReplyRestoresPlaceholdersInSinglePassWithoutDoubleSubstitution() {
+        let mappings = [
+            UnmaskMapping(placeholder: "[EMAIL_1]", original: "alice+[EMAIL_2]@example.com"),
+            UnmaskMapping(placeholder: "[EMAIL_2]", original: "bob@example.com"),
+            UnmaskMapping(placeholder: "[SECRET_1]", original: "sk-live-999")
+        ]
+        let reply = "User [EMAIL_1] uses [SECRET_1]. Repeat: [SECRET_1]."
+        let restored = Masker.unmaskReply(reply, using: mappings)
+        XCTAssertEqual(restored.text, "User alice+[EMAIL_2]@example.com uses sk-live-999. Repeat: sk-live-999.")
+        XCTAssertEqual(restored.restoredCount, 3)
+        XCTAssertEqual(restored.restoredPlaceholders, ["[EMAIL_1]", "[SECRET_1]"])
+    }
+
+    func testUnmaskReplyHandlesLongestMatchAndEmptyMappings() {
+        let mappings = [
+            UnmaskMapping(placeholder: "[SECRET_1]", original: "first"),
+            UnmaskMapping(placeholder: "[SECRET_10]", original: "tenth")
+        ]
+        let restored = Masker.unmaskReply("A=[SECRET_10] B=[SECRET_1]", using: mappings)
+        XCTAssertEqual(restored.text, "A=tenth B=first")
+        XCTAssertEqual(restored.restoredCount, 2)
+
+        let empty = Masker.unmaskReply("Hello [SECRET_1]", using: [])
+        XCTAssertEqual(empty.text, "Hello [SECRET_1]")
+        XCTAssertEqual(empty.restoredCount, 0)
+    }
+
+    @MainActor
+    func testAppPreferencesUnmaskClipboardReplyRestoresAndSupportsUndo() {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+
+        let prefs = AppPreferences()
+        pb.clearContents()
+        pb.setString("Contact alice@example.com on https://admin.example.com/login", forType: .string)
+        let maskedCount = prefs.maskClipboard(pasteboard: pb, showHUD: false)
+        XCTAssertEqual(maskedCount, 2)
+        XCTAssertEqual(prefs.lastUnmaskMappings.count, 2)
+
+        let aiReply = "curl -u [EMAIL_1] [URL_1]"
+        pb.clearContents()
+        pb.setString(aiReply, forType: .string)
+
+        let restoredCount = prefs.unmaskClipboardReply(pasteboard: pb, showHUD: false)
+        XCTAssertEqual(restoredCount, 2)
+        XCTAssertEqual(pb.string(forType: .string), "curl -u alice@example.com https://admin.example.com/login")
+
+        XCTAssertTrue(prefs.undoLastQuickMask(pasteboard: pb))
+        XCTAssertEqual(pb.string(forType: .string), aiReply)
+    }
 }

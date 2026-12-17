@@ -99,6 +99,7 @@ final class AppPreferences {
 
     var lastQuickMaskCount: Int?
     var isQuickMasking = false
+    var lastUnmaskMappings: [UnmaskMapping] = []
     private var lastClipboardBackup: ClipboardBackup?
     var canUndoQuickMask: Bool { lastClipboardBackup != nil && !isQuickMasking }
     var quickMaskHotkey: QuickMaskHotkey {
@@ -189,6 +190,10 @@ final class AppPreferences {
             )
             pasteboard.clearContents()
             pasteboard.setString(result.text, forType: .string)
+            let mappings = result.replacements.filter(\.isMasked).map {
+                UnmaskMapping(placeholder: $0.replacement, original: $0.original)
+            }
+            if !mappings.isEmpty { lastUnmaskMappings = mappings }
             let count = result.counts.values.reduce(0, +)
             lastQuickMaskCount = count
             if showHUD && showQuickMaskHUD {
@@ -219,7 +224,7 @@ final class AppPreferences {
         let rules = regexRules
         let names = detectNames
         let useAuto = automatic
-        let result: (png: Data?, count: Int)? = await Task.detached(priority: .userInitiated) {
+        let result: (png: Data?, count: Int, mappings: [UnmaskMapping])? = await Task.detached(priority: .userInitiated) { () -> (png: Data?, count: Int, mappings: [UnmaskMapping])? in
             guard let cgImage = ImageRedaction.decode(data),
                   let detected = try? ImageRedaction.scan(cgImage, custom: customWords, rules: rules, detectNames: names) else {
                 return nil
@@ -229,9 +234,12 @@ final class AppPreferences {
             }
             guard !boxes.isEmpty,
                   let png = ImageRedaction.png(cgImage, boxes: boxes, style: .placeholder) else {
-                return (nil, 0)
+                return (nil, 0, [])
             }
-            return (png, boxes.count)
+            let mappings = boxes.filter { $0.enabled && !$0.label.isEmpty && !$0.originalText.isEmpty }.map {
+                UnmaskMapping(placeholder: $0.label, original: $0.originalText)
+            }
+            return (png, boxes.count, mappings)
         }.value
         guard let result else {
             lastQuickMaskCount = nil
@@ -241,6 +249,7 @@ final class AppPreferences {
             lastClipboardBackup = .image(data, type)
             pasteboard.clearContents()
             pasteboard.setData(png, forType: .png)
+            if !result.mappings.isEmpty { lastUnmaskMappings = result.mappings }
         }
         lastQuickMaskCount = result.count
         if showHUD && showQuickMaskHUD {
@@ -262,6 +271,36 @@ final class AppPreferences {
         lastClipboardBackup = nil
         lastQuickMaskCount = nil
         return true
+    }
+
+    @discardableResult
+    func unmaskClipboardReply(pasteboard: NSPasteboard = .general, showHUD: Bool = false) -> Int? {
+        guard !lastUnmaskMappings.isEmpty else {
+            if showHUD && showQuickMaskHUD {
+                QuickMaskHUD.shared.show("No masked placeholders in session", isWarning: true)
+            }
+            return nil
+        }
+        guard let input = pasteboard.string(forType: .string), !input.isEmpty else {
+            if showHUD && showQuickMaskHUD {
+                QuickMaskHUD.shared.show("Clipboard has no text", isWarning: true)
+            }
+            return nil
+        }
+        let restored = Masker.unmaskReply(input, using: lastUnmaskMappings)
+        guard restored.restoredCount > 0 else {
+            if showHUD && showQuickMaskHUD {
+                QuickMaskHUD.shared.show("No matching placeholders found", isWarning: true)
+            }
+            return 0
+        }
+        lastClipboardBackup = .text(input)
+        pasteboard.clearContents()
+        pasteboard.setString(restored.text, forType: .string)
+        if showHUD && showQuickMaskHUD {
+            QuickMaskHUD.shared.show("Restored \(restored.restoredCount) placeholder\(restored.restoredCount == 1 ? "" : "s")")
+        }
+        return restored.restoredCount
     }
 
     func exportRulesProfile() {
@@ -440,6 +479,10 @@ struct RedactLensApp: App {
                 prefs.maskClipboard(showHUD: true)
             }
             .disabled(prefs.isQuickMasking)
+            Button("Unmask Clipboard Reply") {
+                prefs.unmaskClipboardReply(showHUD: true)
+            }
+            .disabled(prefs.lastUnmaskMappings.isEmpty)
             Button("Undo Last Quick Mask") {
                 if prefs.undoLastQuickMask(), prefs.showQuickMaskHUD {
                     QuickMaskHUD.shared.show("Restored previous clipboard")
@@ -526,6 +569,7 @@ struct ContentView: View {
     @State private var regexWindow: NSWindow?
     @State private var settingsWindow: NSWindow?
     @State private var textWindow: NSWindow?
+    @State private var unmaskWindow: NSWindow?
     @State private var editedOutput: String?
     @State private var copied = false
     @State private var clipboardChange: Int?
@@ -577,7 +621,7 @@ struct ContentView: View {
             if imageMode {
                 ImageWorkspace(session: session, imageMode: $imageMode, detectNames: $prefs.detectNames,
                                custom: prefs.custom, rules: prefs.regexRules,
-                               words: openWordsWindow, regex: openRegexWindow)
+                               words: openWordsWindow, regex: openRegexWindow, unmaskReply: openUnmaskReplyWindow)
             } else {
                 textWorkspace
             }
@@ -748,6 +792,8 @@ struct ContentView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing: 10) {
+                Button("Unmask Reply…", systemImage: "arrow.uturn.backward.circle", action: openUnmaskReplyWindow)
+                .buttonStyle(ActionButtonStyle())
                 Button("Clear data", systemImage: "trash", role: .destructive) {
                     session.clear()
                     source = ""
@@ -800,6 +846,44 @@ struct ContentView: View {
         NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
         clipboardChange = NSPasteboard.general.changeCount
         copied = true
+        let mappings = currentUnmaskMappings
+        if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
+    }
+
+    private var currentUnmaskMappings: [UnmaskMapping] {
+        if imageMode {
+            return session.boxes
+                .filter { $0.enabled && !$0.label.isEmpty && !$0.originalText.isEmpty }
+                .map { UnmaskMapping(placeholder: $0.label, original: $0.originalText) }
+        }
+        return result.replacements
+            .filter(\.isMasked)
+            .map { UnmaskMapping(placeholder: $0.replacement, original: $0.original) }
+    }
+
+    private func openUnmaskReplyWindow() {
+        let mappings = currentUnmaskMappings
+        if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
+        if let unmaskWindow {
+            unmaskWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 600),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              backing: .buffered, defer: false)
+        window.title = "Unmask AI Reply"
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width: 640, height: 500)
+        window.contentViewController = NSHostingController(rootView:
+            UnmaskReplyView(prefs: prefs) {
+                let current = currentUnmaskMappings
+                return current.isEmpty ? prefs.lastUnmaskMappings : current
+            }
+            .preferredColorScheme(.light)
+        )
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        unmaskWindow = window
     }
 
     private func openTextWindow() {

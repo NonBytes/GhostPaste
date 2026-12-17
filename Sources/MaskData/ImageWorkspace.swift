@@ -629,6 +629,7 @@ struct ImageWorkspace: View {
     let rules: [RegexRule]
     let words: () -> Void
     let regex: () -> Void
+    let unmaskReply: () -> Void
     @GestureState private var draft: CGRect?
     @GestureState private var resizeAnchor: ResizeAnchor?
     @GestureState private var moveAnchor: MoveAnchor?
@@ -772,6 +773,7 @@ struct ImageWorkspace: View {
                     Label("Review before sending. OCR may miss sensitive data.", systemImage: "eye")
                         .font(.callout).foregroundStyle(.secondary)
                     Spacer()
+                    Button("Unmask Reply…", systemImage: "arrow.uturn.backward.circle", action: unmaskReply)
                     Button("Clear image", systemImage: "trash", role: .destructive) { session.clear() }
                     Button("Export PNG") { session.export(copy: false) }
                         .disabled(!ready)

@@ -22,6 +22,18 @@ struct MaskResult: Sendable {
     let segments: [MaskTextSegment]
 }
 
+struct UnmaskMapping: Identifiable, Hashable, Sendable {
+    let placeholder: String
+    let original: String
+    var id: String { placeholder + "\u{0}" + original }
+}
+
+struct UnmaskReplyResult: Sendable, Equatable {
+    let text: String
+    let restoredCount: Int
+    let restoredPlaceholders: [String]
+}
+
 enum Masker {
     // Specific patterns run first so broad numeric rules cannot split credentials.
     static let rules: [(String, String)] = [
@@ -219,5 +231,56 @@ enum Masker {
         }
         text = segments.map(\.text).joined()
         return MaskResult(text: text, counts: visibleCounts, replacements: visible, segments: segments)
+    }
+
+    /// Restores masked placeholders in an AI reply back to their original values in a single pass
+    /// so restored values that themselves resemble placeholders are never double-substituted.
+    static func unmaskReply(_ reply: String, using mappings: [UnmaskMapping]) -> UnmaskReplyResult {
+        var lookup: [String: String] = [:]
+        for item in mappings where !item.placeholder.isEmpty && !item.original.isEmpty {
+            if lookup[item.placeholder] == nil {
+                lookup[item.placeholder] = item.original
+            }
+        }
+        guard !reply.isEmpty, !lookup.isEmpty else {
+            return UnmaskReplyResult(text: reply, restoredCount: 0, restoredPlaceholders: [])
+        }
+        let sortedPlaceholders = lookup.keys.sorted {
+            $0.count == $1.count ? $0 < $1 : $0.count > $1.count
+        }
+        let alternation = sortedPlaceholders.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
+        guard let regex = try? NSRegularExpression(pattern: alternation) else {
+            return UnmaskReplyResult(text: reply, restoredCount: 0, restoredPlaceholders: [])
+        }
+        let nsReply = reply as NSString
+        let matches = regex.matches(in: reply, range: NSRange(location: 0, length: nsReply.length))
+        guard !matches.isEmpty else {
+            return UnmaskReplyResult(text: reply, restoredCount: 0, restoredPlaceholders: [])
+        }
+        var output = ""
+        output.reserveCapacity(reply.count)
+        var cursor = 0
+        var count = 0
+        var restored: [String] = []
+        var seen: Set<String> = []
+        for match in matches {
+            let r = match.range
+            if r.location > cursor {
+                output += nsReply.substring(with: NSRange(location: cursor, length: r.location - cursor))
+            }
+            let token = nsReply.substring(with: r)
+            if let original = lookup[token] {
+                output += original
+                count += 1
+                if seen.insert(token).inserted { restored.append(token) }
+            } else {
+                output += token
+            }
+            cursor = r.location + r.length
+        }
+        if cursor < nsReply.length {
+            output += nsReply.substring(from: cursor)
+        }
+        return UnmaskReplyResult(text: output, restoredCount: count, restoredPlaceholders: restored)
     }
 }
