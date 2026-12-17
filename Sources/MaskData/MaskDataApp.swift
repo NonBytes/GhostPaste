@@ -625,12 +625,13 @@ struct MaskAllButton: View {
         Button(action: action) {
             Label(allMasked ? "Unmask all" : "Mask all", systemImage: allMasked ? "eye" : "eye.slash")
                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.blue)
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(Theme.blue.opacity(0.1), in: Capsule())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(Theme.blue)
-        .padding(.horizontal, 9).padding(.vertical, 4)
-        .background(Theme.blue.opacity(0.1), in: Capsule())
     }
 }
 
@@ -792,19 +793,20 @@ private struct ReplacementCard: View {
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
                 Spacer()
-                Text("\(entry.occurrences) occurrences")
+                Text("\(entry.occurrences) \(entry.occurrences == 1 ? "occurrence" : "occurrences")")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Button { isMasked.toggle() } label: {
                 Label(isMasked ? "Mask" : "Unmasked",
                       systemImage: isMasked ? "eye.slash" : "eye")
                     .labelStyle(.titleAndIcon)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(color)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(color.opacity(0.1), in: Capsule())
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(color.opacity(0.1), in: Capsule())
             .accessibilityLabel("Mask \(entry.kind): \(entry.original)")
             VStack(alignment: .leading, spacing: 5) {
                 Text("Original value").font(.caption).foregroundStyle(.secondary)
