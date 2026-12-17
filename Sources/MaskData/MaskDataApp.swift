@@ -99,6 +99,7 @@ final class AppPreferences {
 
     var lastQuickMaskCount: Int?
     var isQuickMasking = false
+    var lastUnmaskMappings: [UnmaskMapping] = []
     private var lastClipboardBackup: ClipboardBackup?
     var canUndoQuickMask: Bool { lastClipboardBackup != nil && !isQuickMasking }
     var quickMaskHotkey: QuickMaskHotkey {
@@ -189,6 +190,10 @@ final class AppPreferences {
             )
             pasteboard.clearContents()
             pasteboard.setString(result.text, forType: .string)
+            let mappings = result.replacements.filter(\.isMasked).map {
+                UnmaskMapping(placeholder: $0.replacement, original: $0.original, source: "Quick Mask")
+            }
+            if !mappings.isEmpty { lastUnmaskMappings = mappings }
             let count = result.counts.values.reduce(0, +)
             lastQuickMaskCount = count
             if showHUD && showQuickMaskHUD {
@@ -219,7 +224,7 @@ final class AppPreferences {
         let rules = regexRules
         let names = detectNames
         let useAuto = automatic
-        let result: (png: Data?, count: Int)? = await Task.detached(priority: .userInitiated) {
+        let result: (png: Data?, count: Int, mappings: [UnmaskMapping])? = await Task.detached(priority: .userInitiated) { () -> (png: Data?, count: Int, mappings: [UnmaskMapping])? in
             guard let cgImage = ImageRedaction.decode(data),
                   let detected = try? ImageRedaction.scan(cgImage, custom: customWords, rules: rules, detectNames: names) else {
                 return nil
@@ -229,9 +234,13 @@ final class AppPreferences {
             }
             guard !boxes.isEmpty,
                   let png = ImageRedaction.png(cgImage, boxes: boxes, style: .placeholder) else {
-                return (nil, 0)
+                return (nil, 0, [])
             }
-            return (png, boxes.count)
+            let mappings = zip(boxes, RedactionBox.placeholderLabels(for: boxes)).compactMap { box, label -> UnmaskMapping? in
+                guard box.enabled, !box.originalText.isEmpty else { return nil }
+                return UnmaskMapping(placeholder: label, original: box.originalText, source: "Quick Mask")
+            }
+            return (png, boxes.count, mappings)
         }.value
         guard let result else {
             lastQuickMaskCount = nil
@@ -241,6 +250,7 @@ final class AppPreferences {
             lastClipboardBackup = .image(data, type)
             pasteboard.clearContents()
             pasteboard.setData(png, forType: .png)
+            if !result.mappings.isEmpty { lastUnmaskMappings = result.mappings }
         }
         lastQuickMaskCount = result.count
         if showHUD && showQuickMaskHUD {
@@ -262,6 +272,36 @@ final class AppPreferences {
         lastClipboardBackup = nil
         lastQuickMaskCount = nil
         return true
+    }
+
+    @discardableResult
+    func unmaskClipboardReply(pasteboard: NSPasteboard = .general, showHUD: Bool = false) -> Int? {
+        guard !lastUnmaskMappings.isEmpty else {
+            if showHUD && showQuickMaskHUD {
+                QuickMaskHUD.shared.show("No masked placeholders in session", isWarning: true)
+            }
+            return nil
+        }
+        guard let input = pasteboard.string(forType: .string), !input.isEmpty else {
+            if showHUD && showQuickMaskHUD {
+                QuickMaskHUD.shared.show("Clipboard has no text", isWarning: true)
+            }
+            return nil
+        }
+        let restored = Masker.unmaskReply(input, using: lastUnmaskMappings)
+        guard restored.restoredCount > 0 else {
+            if showHUD && showQuickMaskHUD {
+                QuickMaskHUD.shared.show("No matching placeholders found", isWarning: true)
+            }
+            return 0
+        }
+        lastClipboardBackup = .text(input)
+        pasteboard.clearContents()
+        pasteboard.setString(restored.text, forType: .string)
+        if showHUD && showQuickMaskHUD {
+            QuickMaskHUD.shared.show("Restored \(restored.restoredCount) placeholder\(restored.restoredCount == 1 ? "" : "s")")
+        }
+        return restored.restoredCount
     }
 
     func exportRulesProfile() {
@@ -290,7 +330,7 @@ extension Notification.Name {
     static let redactLensOpenFiles = Notification.Name("redactLensOpenFiles")
 }
 
-final class RedactLensAppDelegate: NSObject, NSApplicationDelegate {
+final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @MainActor static var pendingURLs: [URL] = []
     @MainActor static var allowQuit = false
     @MainActor static var hideDockWhenClosed = false
@@ -307,6 +347,32 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate {
         }
         if hideDockWhenClosed {
             NSApplication.shared.setActivationPolicy(.accessory)
+        }
+    }
+
+    @MainActor static func promptCloseOrBackground() {
+        let alert = NSAlert()
+        alert.messageText = "Close GhostPaste?"
+        alert.informativeText = "Choose whether to quit GhostPaste completely or keep it running in the Menu Bar."
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Run in Background")
+        alert.addButton(withTitle: "Close App")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            hideAllWindows()
+        case .alertSecondButtonReturn:
+            allowQuit = true
+            NSApplication.shared.terminate(nil)
+        default:
+            break
+        }
+    }
+
+    @MainActor static func attachMainWindowDelegate() {
+        guard let delegate = NSApplication.shared.delegate as? NSWindowDelegate else { return }
+        for window in NSApplication.shared.windows where window.canBecomeMain && window.title == "GhostPaste" {
+            window.delegate = delegate
         }
     }
 
@@ -341,9 +407,19 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate {
             return .terminateNow
         }
         Task { @MainActor in
-            Self.hideAllWindows()
+            Self.promptCloseOrBackground()
         }
         return .terminateCancel
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if MainActor.assumeIsolated({ Self.allowQuit }) {
+            return true
+        }
+        MainActor.assumeIsolated {
+            Self.promptCloseOrBackground()
+        }
+        return false
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -362,10 +438,12 @@ struct RedactLensApp: App {
     @Environment(\.openWindow) private var openWindow
     @State private var updater = UpdateChecker()
     @State private var prefs = AppPreferences()
+    @State private var projects = ProjectCoordinator()
 
     var body: some Scene {
         WindowGroup("GhostPaste", id: "main") {
             AppRootView(updater: updater, prefs: prefs)
+                .environment(projects)
                 .preferredColorScheme(.light)
         }
         .defaultSize(width: 1380, height: 840)
@@ -392,8 +470,8 @@ struct RedactLensApp: App {
                     .disabled(MenuActions.shared.sharedActions == nil)
             }
             CommandGroup(replacing: .appTermination) {
-                Button("Hide GhostPaste") {
-                    RedactLensAppDelegate.hideAllWindows()
+                Button("Quit GhostPaste…") {
+                    RedactLensAppDelegate.promptCloseOrBackground()
                 }
                 .keyboardShortcut("q", modifiers: [.command])
             }
@@ -436,42 +514,68 @@ struct RedactLensApp: App {
             }
         }
         MenuBarExtra("GhostPaste", systemImage: "eye.slash.circle") {
-            Button("Mask Clipboard (\(prefs.quickMaskHotkey.title))") {
-                prefs.maskClipboard(showHUD: true)
+            MenuBarContentView(prefs: prefs, projects: projects) {
+                openWindow(id: "main")
             }
-            .disabled(prefs.isQuickMasking)
-            Button("Undo Last Quick Mask") {
-                if prefs.undoLastQuickMask(), prefs.showQuickMaskHUD {
-                    QuickMaskHUD.shared.show("Restored previous clipboard")
-                }
+        }
+    }
+}
+
+struct MenuBarContentView: View {
+    @Bindable var prefs: AppPreferences
+    @Bindable var projects: ProjectCoordinator
+    let openMainWindow: () -> Void
+
+    private var hasOpenProject: Bool {
+        projects.activeProjectURL != nil || projects.activeProjectName != "Untitled Project"
+    }
+
+    var body: some View {
+        Button("Mask Clipboard (\(prefs.quickMaskHotkey.title))") {
+            prefs.maskClipboard(showHUD: true)
+        }
+        .disabled(prefs.isQuickMasking)
+        Button("Unmask Clipboard Reply") {
+            prefs.unmaskClipboardReply(showHUD: true)
+        }
+        .disabled(prefs.lastUnmaskMappings.isEmpty)
+        Button("Undo Last Quick Mask") {
+            if prefs.undoLastQuickMask(), prefs.showQuickMaskHUD {
+                QuickMaskHUD.shared.show("Restored previous clipboard")
             }
-            .disabled(!prefs.canUndoQuickMask)
-            if let count = prefs.lastQuickMaskCount {
-                Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
-            }
+        }
+        .disabled(!prefs.canUndoQuickMask)
+        if let count = prefs.lastQuickMaskCount {
+            Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
+        }
+        if hasOpenProject {
             Divider()
-            Button("Show GhostPaste") {
-                NSApplication.shared.setActivationPolicy(.regular)
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                let mainWindow = NSApplication.shared.windows.first {
-                    $0.canBecomeMain && $0.title == "GhostPaste"
-                }
-                if let mainWindow {
-                    mainWindow.makeKeyAndOrderFront(nil)
-                } else {
-                    openWindow(id: "main")
-                }
+            Button("Add Clipboard to \"\(projects.activeProjectName)\"") {
+                projects.onAddClipboardToProject()
             }
-            Button("Settings…") {
-                NSApplication.shared.setActivationPolicy(.regular)
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                MenuActions.shared.sharedActions?.openSettings()
+        }
+        Divider()
+        Button("Show GhostPaste") {
+            NSApplication.shared.setActivationPolicy(.regular)
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            let mainWindow = NSApplication.shared.windows.first {
+                $0.canBecomeMain && $0.title == "GhostPaste"
             }
-            Divider()
-            Button("Quit GhostPaste") {
-                RedactLensAppDelegate.allowQuit = true
-                NSApplication.shared.terminate(nil)
+            if let mainWindow {
+                mainWindow.makeKeyAndOrderFront(nil)
+            } else {
+                openMainWindow()
             }
+        }
+        Button("Settings…") {
+            NSApplication.shared.setActivationPolicy(.regular)
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            MenuActions.shared.sharedActions?.openSettings()
+        }
+        Divider()
+        Button("Quit GhostPaste") {
+            RedactLensAppDelegate.allowQuit = true
+            NSApplication.shared.terminate(nil)
         }
     }
 }
@@ -519,8 +623,10 @@ struct SplashView: View {
 }
 
 struct ContentView: View {
+    @Environment(ProjectCoordinator.self) private var projects
     let updater: UpdateChecker
     @Bindable var prefs: AppPreferences
+    @State private var restoringProject = false
     @State private var source = ""
     @State private var wordsWindow: NSWindow?
     @State private var regexWindow: NSWindow?
@@ -540,10 +646,12 @@ struct ContentView: View {
     @State private var activeMaskView: MaskingNSTextView?
     private var result: MaskResult { masking.result }
     private var maskInput: TextMaskInput {
-        .init(source: source, custom: prefs.custom, automatic: prefs.automatic, excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames)
+        .init(source: source, custom: prefs.custom, automatic: prefs.automatic,
+              excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames,
+              reservedPlaceholders: reservedPlaceholders(for: .image))
     }
 
-    @State private var imageMode = false
+    @State private var mode: WorkspaceMode = .text
     @State private var session = ImageSession()
     @State private var scrollSync = ScrollSyncCoordinator()
     @AppStorage("syncTextScroll") private var syncTextScroll = true
@@ -554,49 +662,53 @@ struct ContentView: View {
             regexRules: openRegexWindow,
             openSettings: openSettingsWindow
         )
-        return VStack(spacing: 0) {
-            if let update = updater.availableUpdate, !updater.dismissed {
-                HStack(spacing: 10) {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .foregroundStyle(Theme.blue)
-                    Text("GhostPaste \(update.version) is available")
-                        .font(.callout.weight(.medium))
-                    Link("Download on GitHub", destination: update.url)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(Theme.blue)
-                    Spacer()
-                    Button { updater.dismissed = true } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Dismiss update notification")
+        return mainShell
+            .onChange(of: syncTextScroll) { scrollSync.isEnabled = syncTextScroll }
+            .onChange(of: maskInput) {
+                masking.update(maskInput)
+                if !source.isEmpty || !excluded.isEmpty || projects.activeProjectID != nil {
+                    markProjectDirty()
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(Theme.blue.opacity(0.08))
-                .overlay(Rectangle().frame(height: 1).foregroundStyle(Theme.border), alignment: .bottom)
             }
-            if imageMode {
-                ImageWorkspace(session: session, imageMode: $imageMode, detectNames: $prefs.detectNames,
-                               custom: prefs.custom, rules: prefs.regexRules,
-                               words: openWordsWindow, regex: openRegexWindow)
-            } else {
-                textWorkspace
+            .onChange(of: prefs.custom) {
+                session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+                if prefs.saveRulesLocally { RulesStore.save(custom: prefs.custom, rules: prefs.regexRules) }
             }
-        }.background(Theme.background)
-        .onAppear {
-            masking.update(maskInput)
-            scrollSync.isEnabled = syncTextScroll
-            let files = RedactLensAppDelegate.consumePendingURLs()
-            if !files.isEmpty {
-                imageMode = true
-                session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+            .onChange(of: prefs.regexRules) {
+                session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+                if prefs.saveRulesLocally { RulesStore.save(custom: prefs.custom, rules: prefs.regexRules) }
             }
+            .onChange(of: prefs.detectNames) {
+                session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+            }
+            .onChange(of: mode) { _, newMode in handleModeChange(newMode) }
+            .onChange(of: result.replacements.map(\.id)) {
+                if mode != .image {
+                    session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
+                }
+            }
+            .onChange(of: session.boxes) {
+                markProjectDirty()
+                if mode != .text {
+                    masking.update(maskInput)
+                }
+            }
+    }
+
+    private var mainShell: some View {
+        VStack(spacing: 0) {
+            if let update = updater.availableUpdate, !updater.dismissed {
+                updateBanner(update)
+            }
+            workspaceContent
         }
+        .background(Theme.background)
+        .onAppear(perform: handleAppear)
         .onReceive(NotificationCenter.default.publisher(for: .redactLensOpenFiles)) { _ in
             let files = RedactLensAppDelegate.consumePendingURLs()
-            guard !files.isEmpty else { return }
-            imageMode = true
-            session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
-            NSApplication.shared.activate(ignoringOtherApps: true)
+            if handleIncomingURLs(files) {
+                NSApplication.shared.activate(ignoringOtherApps: true)
+            }
         }
         .onOpenURL { url in
             guard url.isFileURL else { return }
@@ -606,37 +718,93 @@ struct ContentView: View {
                 Task { @MainActor in
                     await Task.yield()
                     let files = RedactLensAppDelegate.consumePendingURLs()
-                    guard !files.isEmpty else { return }
-                    imageMode = true
-                    session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
-                    NSApplication.shared.activate(ignoringOtherApps: true)
+                    if handleIncomingURLs(files) {
+                        NSApplication.shared.activate(ignoringOtherApps: true)
+                    }
                 }
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            let files = urls.filter(\.isFileURL)
-            guard !files.isEmpty else { return false }
-            imageMode = true
-            session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+            handleIncomingURLs(urls.filter(\.isFileURL))
+        }
+    }
+
+    private func handleModeChange(_ newMode: WorkspaceMode) {
+        if newMode != .text { MenuActions.shared.textActions = nil }
+        if newMode != .image { MenuActions.shared.imageActions = nil }
+        if newMode == .image {
+            commitModeMappings(.text)
+            session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
+        } else if newMode == .text {
+            commitModeMappings(.image)
+            masking.update(maskInput)
+        } else if newMode == .unmask {
+            let mappings = combinedWorkspaceMappings()
+            if !mappings.isEmpty { projects.projectMappings = mappings }
+        }
+    }
+
+    @ViewBuilder
+    private var workspaceContent: some View {
+        switch mode {
+        case .image:
+            ImageWorkspace(session: session, mode: $mode, detectNames: $prefs.detectNames,
+                           custom: prefs.custom, rules: prefs.regexRules,
+                           words: openWordsWindow, regex: openRegexWindow)
+        case .text:
+            textWorkspace
+        case .unmask:
+            UnmaskReplyView(mode: $mode, prefs: prefs) {
+                combinedWorkspaceMappings()
+            }
+        }
+    }
+
+    private func updateBanner(_ update: AppUpdateInfo) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundStyle(Theme.blue)
+            Text("GhostPaste \(update.version) is available")
+                .font(.callout.weight(.medium))
+            Link("Download on GitHub", destination: update.url)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(Theme.blue)
+            Spacer()
+            Button { updater.dismissed = true } label: { Image(systemName: "xmark") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss update notification")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Theme.blue.opacity(0.08))
+        .overlay(Rectangle().frame(height: 1).foregroundStyle(Theme.border), alignment: .bottom)
+    }
+
+    private func handleAppear() {
+        RedactLensAppDelegate.attachMainWindowDelegate()
+        wireProjects()
+        session.onBeforeReplace = { commitModeMappings(.image) }
+        session.onCommitExport = { commitModeMappings(.image) }
+        masking.update(maskInput)
+        scrollSync.isEnabled = syncTextScroll
+        _ = handleIncomingURLs(RedactLensAppDelegate.consumePendingURLs())
+    }
+
+    @discardableResult
+    private func handleIncomingURLs(_ urls: [URL]) -> Bool {
+        if let projectURL = urls.first(where: { $0.pathExtension == "ghostpaste" }) {
+            openProjectFile(at: projectURL)
             return true
         }
-        .onChange(of: syncTextScroll) { scrollSync.isEnabled = syncTextScroll }
-        .onChange(of: maskInput) { masking.update(maskInput) }
-        .onChange(of: prefs.custom) {
-            session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
-            if prefs.saveRulesLocally { RulesStore.save(custom: prefs.custom, rules: prefs.regexRules) }
-        }
-        .onChange(of: prefs.regexRules) {
-            session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
-            if prefs.saveRulesLocally { RulesStore.save(custom: prefs.custom, rules: prefs.regexRules) }
-        }
-        .onChange(of: prefs.detectNames) {
-            session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
-        }
-        .onChange(of: imageMode) {
-            if imageMode { MenuActions.shared.textActions = nil }
-            else { MenuActions.shared.imageActions = nil }
-        }
+        guard !urls.isEmpty else { return false }
+        mode = .image
+        session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
+        session.loadFiles(urls, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+        return true
+    }
+
+    private func markProjectDirty() {
+        if !restoringProject { projects.isDirty = true }
     }
 
     private var textWorkspace: some View {
@@ -646,7 +814,7 @@ struct ContentView: View {
             canCopyForAI: !source.isEmpty && masking.isCurrent(maskInput))
         return HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 20) {
-            WorkspaceHeader(imageMode: $imageMode)
+            WorkspaceHeader(mode: $mode)
 
 
             WorkspaceSummaryBar(
@@ -755,6 +923,7 @@ struct ContentView: View {
                     editedOutput = nil
                     excluded.removeAll()
                     copied = false
+                    projects.projectMappings = []
                     if NSPasteboard.general.changeCount == clipboardChange {
                         NSPasteboard.general.clearContents()
                     }
@@ -786,6 +955,7 @@ struct ContentView: View {
     }
 
     private func pasteFromClipboard() {
+        commitModeMappings(.text)
         excluded.removeAll()
         source = NSPasteboard.general.string(forType: .string) ?? ""
     }
@@ -800,6 +970,252 @@ struct ContentView: View {
         NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
         clipboardChange = NSPasteboard.general.changeCount
         copied = true
+        commitModeMappings(.text)
+    }
+
+    private func commitModeMappings(_ sourceMode: WorkspaceMode) {
+        let additions = mappingsForMode(sourceMode)
+        guard !additions.isEmpty else { return }
+        projects.projectMappings = mergeMappings(projects.projectMappings, adding: additions)
+    }
+
+    private func mergeMappings(_ base: [UnmaskMapping], adding additions: [UnmaskMapping]) -> [UnmaskMapping] {
+        var indexByPlaceholder: [String: Int] = [:]
+        var merged: [UnmaskMapping] = []
+        for item in base + additions {
+            if let idx = indexByPlaceholder[item.placeholder] {
+                if !item.source.isEmpty,
+                   merged[idx].source != item.source,
+                   !merged[idx].source.contains(item.source),
+                   merged[idx].source != "Quick Mask",
+                   item.source != "Quick Mask" {
+                    merged[idx].source = merged[idx].source.isEmpty ? item.source : "\(merged[idx].source) + \(item.source)"
+                }
+            } else {
+                indexByPlaceholder[item.placeholder] = merged.count
+                merged.append(item)
+            }
+        }
+        return merged
+    }
+
+    private func reservedPlaceholders(for targetMode: WorkspaceMode) -> [String: String] {
+        Dictionary(
+            (projects.projectMappings + mappingsForMode(targetMode)).map { ($0.placeholder, $0.original) },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    private func combinedWorkspaceMappings() -> [UnmaskMapping] {
+        let activeItems = mappingsForMode(.text) + mappingsForMode(.image)
+        if activeItems.isEmpty { return projects.projectMappings }
+        return mergeMappings(projects.projectMappings, adding: activeItems)
+    }
+
+    private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
+        switch targetMode {
+        case .image:
+            let labels = RedactionBox.placeholderLabels(for: session.boxes, reservedPlaceholders: session.reservedPlaceholders)
+            return zip(session.boxes, labels).compactMap { box, label -> UnmaskMapping? in
+                guard box.enabled, !box.originalText.isEmpty else { return nil }
+                return UnmaskMapping(placeholder: label, original: box.originalText, source: "Image")
+            }
+        case .text:
+            return result.replacements
+                .filter(\.isMasked)
+                .map { UnmaskMapping(placeholder: $0.replacement, original: $0.original, source: "Text") }
+        case .unmask:
+            return projects.projectMappings
+        }
+    }
+
+    private func wireProjects() {
+        projects.onNewProject = newProject
+        projects.onSaveProject = { saveCurrentProject(saveAs: false) }
+        projects.onSaveProjectAs = { saveCurrentProject(saveAs: true) }
+        projects.onOpenProject = openProjectFileFromPanel
+        projects.onOpenRecentProject = { recent in openProjectFile(at: recent.url) }
+        projects.onRenameProject = renameCurrentProject
+        projects.onDeleteProject = deleteCurrentProject
+        projects.onAddClipboardToProject = addClipboardToProject
+    }
+
+    private func addClipboardToProject() {
+        let pb = NSPasteboard.general
+        if let text = pb.string(forType: .string), !text.isEmpty {
+            commitModeMappings(.text)
+            source = source.isEmpty ? text : source + "\n\n" + text
+            mode = .text
+            projects.isDirty = true
+            if prefs.showQuickMaskHUD {
+                QuickMaskHUD.shared.show("Added text to \(projects.activeProjectName)")
+            }
+            return
+        }
+        if let data = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
+            commitModeMappings(.image)
+            session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
+            session.load(data, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+            mode = .image
+            projects.isDirty = true
+            if prefs.showQuickMaskHUD {
+                QuickMaskHUD.shared.show("Added image to \(projects.activeProjectName)")
+            }
+            return
+        }
+        if prefs.showQuickMaskHUD {
+            QuickMaskHUD.shared.show("Clipboard is empty", isWarning: true)
+        }
+    }
+
+    private func newProject() {
+        restoringProject = true
+        session.clear()
+        source = ""
+        editedOutput = nil
+        excluded.removeAll()
+        copied = false
+        projects.projectMappings = []
+        projects.activeProjectID = nil
+        projects.activeProjectURL = nil
+        projects.activeProjectName = "Untitled Project"
+        projects.isDirty = false
+        restoringProject = false
+    }
+
+    private func snapshotProject(id: UUID, name: String) -> GhostPasteProject {
+        GhostPasteProject(
+            id: id,
+            name: name,
+            updatedAt: Date(),
+            textSource: source,
+            excludedIDs: Array(excluded).sorted(),
+            customWords: prefs.custom,
+            regexRules: prefs.regexRules,
+            unmaskMappings: combinedWorkspaceMappings(),
+            imagePNGData: session.image.flatMap(ProjectStore.pngData(from:)),
+            imageBoxes: session.boxes.map(SavedRedactionBox.init),
+            maskStyleRaw: session.maskStyle.rawValue
+        )
+    }
+
+    private func saveCurrentProject(saveAs: Bool) {
+        if !saveAs, let url = projects.activeProjectURL, let existingID = projects.activeProjectID {
+            let project = snapshotProject(id: existingID, name: projects.activeProjectName)
+            do {
+                try ProjectStore.save(project, to: url)
+                projects.isDirty = false
+                projects.recentProjects = ProjectStore.recordRecent(project, url: url)
+            } catch {}
+            return
+        }
+
+        let suggestedBase: String
+        if saveAs {
+            suggestedBase = projects.activeProjectName == "Untitled Project"
+                ? "Project \(projects.recentProjects.count + 1)"
+                : "\(projects.activeProjectName) Copy"
+        } else if projects.activeProjectName != "Untitled Project" {
+            suggestedBase = projects.activeProjectName
+        } else {
+            suggestedBase = "Project \(projects.recentProjects.count + 1)"
+        }
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "ghostpaste") ?? .json]
+        panel.nameFieldStringValue = "\(suggestedBase).ghostpaste"
+        panel.message = "Choose where to save this GhostPaste project."
+        if let currentURL = projects.activeProjectURL {
+            panel.directoryURL = currentURL.deletingLastPathComponent()
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let targetName = url.deletingPathExtension().lastPathComponent
+        let targetID = saveAs ? UUID() : (projects.activeProjectID ?? UUID())
+        let project = snapshotProject(id: targetID, name: targetName)
+        do {
+            try ProjectStore.save(project, to: url)
+            projects.activeProjectID = project.id
+            projects.activeProjectURL = url
+            projects.activeProjectName = project.name
+            projects.isDirty = false
+            projects.recentProjects = ProjectStore.recordRecent(project, url: url)
+        } catch {}
+    }
+
+    private func renameCurrentProject() {
+        guard let entered = promptProjectName(title: "Rename Project", defaultName: projects.activeProjectName) else { return }
+        projects.activeProjectName = entered
+        if let url = projects.activeProjectURL, let activeID = projects.activeProjectID {
+            let project = snapshotProject(id: activeID, name: entered)
+            try? ProjectStore.save(project, to: url)
+            projects.isDirty = false
+            projects.recentProjects = ProjectStore.recordRecent(project, url: url)
+        } else {
+            projects.isDirty = true
+        }
+    }
+
+    private func openProjectFileFromPanel() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "ghostpaste") ?? .json, .json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openProjectFile(at: url)
+    }
+
+    private func openProjectFile(at url: URL) {
+        guard let project = try? ProjectStore.load(from: url) else {
+            projects.recentProjects = ProjectStore.removeRecent(url: url)
+            return
+        }
+        applyProject(project, url: url)
+    }
+
+    private func deleteCurrentProject() {
+        if let url = projects.activeProjectURL {
+            try? FileManager.default.removeItem(at: url)
+            projects.recentProjects = ProjectStore.removeRecent(url: url)
+        }
+        projects.activeProjectID = nil
+        projects.activeProjectURL = nil
+        projects.activeProjectName = "Untitled Project"
+        projects.isDirty = false
+    }
+
+    private func applyProject(_ project: GhostPasteProject, url: URL) {
+        restoringProject = true
+        source = project.textSource
+        editedOutput = nil
+        excluded = Set(project.excludedIDs)
+        prefs.custom = project.customWords
+        prefs.regexRules = project.regexRules
+        projects.projectMappings = project.unmaskMappings
+        let style = MaskStyle(rawValue: project.maskStyleRaw) ?? .placeholder
+        let boxes = project.imageBoxes.map(\.redactionBox)
+        session.restore(imageData: project.imagePNGData, boxes: boxes, style: style)
+        projects.activeProjectID = project.id
+        projects.activeProjectURL = url
+        projects.activeProjectName = project.name
+        projects.isDirty = false
+        projects.recentProjects = ProjectStore.recordRecent(project, url: url)
+        masking.update(maskInput)
+        restoringProject = false
+    }
+
+    private func promptProjectName(title: String, defaultName: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = "Enter a name for this GhostPaste project."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = defaultName
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private func openTextWindow() {
@@ -897,7 +1313,8 @@ struct ContentView: View {
         HighlightedTextEditor(text: binding, replacements: [], fontSize: 13, scrollSync: scrollSync, syncRole: .left, onMaskSelection: { selected in
             prefs.pushCustomUndo()
             prefs.custom = CustomWords.merging(selected, into: prefs.custom)
-        }, onSelectionChange: { text, view in hasMaskSelection = !text.isEmpty; activeMaskView = view })
+        }, onSelectionChange: { text, view in hasMaskSelection = !text.isEmpty; activeMaskView = view },
+        onBeforePaste: { commitModeMappings(.text) })
         .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
@@ -1095,6 +1512,8 @@ struct ComparisonView: View {
             Divider()
             Label("Unmasked values are copied as their original text", systemImage: "info.circle")
                 .font(.caption).foregroundStyle(.secondary)
+            Text("Skipped numbers stay reserved in Unmask until Clear data or New Project.")
+                .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(20)
         .background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
@@ -1237,8 +1656,23 @@ struct WorkspaceSummaryBar<TrailingValue: View>: View {
     }
 }
 
+enum WorkspaceMode: String, CaseIterable, Sendable {
+    case text = "Text"
+    case image = "Image"
+    case unmask = "Unmask"
+}
+
 struct WorkspaceHeader: View {
-    @Binding var imageMode: Bool
+    @Environment(ProjectCoordinator.self) private var projects
+    @Binding var mode: WorkspaceMode
+
+    private var subtitle: String {
+        switch mode {
+        case .text: "Prepare text before sending it to AI"
+        case .image: "Prepare screenshots before sending them to AI"
+        case .unmask: "Restore placeholders in an AI reply locally"
+        }
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -1246,13 +1680,69 @@ struct WorkspaceHeader: View {
                 .frame(width: 48, height: 48).accessibilityLabel("GhostPaste")
             VStack(alignment: .leading, spacing: 3) {
                 Text("GhostPaste").font(.title.bold())
-                Text(imageMode ? "Prepare screenshots before sending them to AI" : "Prepare text before sending it to AI")
+                Text(subtitle)
                     .foregroundStyle(.secondary).font(.callout)
             }
             Spacer(minLength: 12)
+            Menu {
+                Button("Save Project…", systemImage: "square.and.arrow.down") { projects.onSaveProject() }
+                Button("Save Project As…", systemImage: "doc.badge.plus") { projects.onSaveProjectAs() }
+                Button("Rename Project…", systemImage: "pencil") { projects.onRenameProject() }
+                Divider()
+                Button("New Project", systemImage: "plus.square") { projects.onNewProject() }
+                Button("Open Project…", systemImage: "folder") { projects.onOpenProject() }
+                if !projects.recentProjects.isEmpty {
+                    Divider()
+                    Section("Recent Projects") {
+                        ForEach(projects.recentProjects) { recent in
+                            Button {
+                                projects.onOpenRecentProject(recent)
+                            } label: {
+                                Label(
+                                    recent.name,
+                                    systemImage: recent.url == projects.activeProjectURL ? "checkmark.circle.fill" : "doc.text"
+                                )
+                            }
+                        }
+                    }
+                }
+                if projects.activeProjectURL != nil {
+                    Divider()
+                    Button("Delete Project File", systemImage: "trash", role: .destructive) {
+                        projects.onDeleteProject()
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.blue)
+                    Text(projects.activeProjectName)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if projects.isDirty {
+                        Circle()
+                            .fill(Theme.blue)
+                            .frame(width: 6, height: 6)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .frame(maxWidth: 210)
+                .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.7)))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Save, open, or switch GhostPaste projects")
             HStack(spacing: 4) {
-                modeButton("Text", symbol: "text.alignleft", image: false)
-                modeButton("Image", symbol: "photo", image: true)
+                modeButton("Text", symbol: "text.alignleft", target: .text)
+                modeButton("Image", symbol: "photo", target: .image)
+                modeButton("Unmask", symbol: "arrow.uturn.backward.circle", target: .unmask)
             }.padding(4).background(.white, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border.opacity(0.7)))
             Button { MenuActions.shared.sharedActions?.openSettings() } label: {
@@ -1269,14 +1759,14 @@ struct WorkspaceHeader: View {
         }
     }
 
-    private func modeButton(_ title: String, symbol: String, image: Bool) -> some View {
-        Button { imageMode = image } label: {
+    private func modeButton(_ title: String, symbol: String, target: WorkspaceMode) -> some View {
+        Button { mode = target } label: {
             Label(title, systemImage: symbol).font(.system(size: 13, weight: .semibold))
                 .frame(width: 94, height: 32)
-                .foregroundStyle(imageMode == image ? .white : Theme.blue)
-                .background(imageMode == image ? Theme.blue : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(mode == target ? .white : Theme.blue)
+                .background(mode == target ? Theme.blue : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain)
-            .accessibilityAddTraits(imageMode == image ? .isSelected : [])
+            .accessibilityAddTraits(mode == target ? .isSelected : [])
     }
 }

@@ -42,6 +42,9 @@ struct ImageNotice: Equatable {
 
     var image: CGImage?
     var renderedPreview: CGImage?
+    var reservedPlaceholders: [String: String] = [:]
+    @ObservationIgnored var onBeforeReplace: () -> Void = {}
+    @ObservationIgnored var onCommitExport: () -> Void = {}
     private var previewGeneration = UUID()
     private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var previewRendering = false
@@ -197,6 +200,17 @@ struct ImageNotice: Equatable {
         copiedChange = nil
     }
 
+    func restore(imageData: Data?, boxes savedBoxes: [RedactionBox], style restoredStyle: MaskStyle) {
+        clear()
+        maskStyle = restoredStyle
+        guard let imageData, let decoded = ImageRedaction.decode(imageData) else { return }
+        image = decoded
+        restoring = true
+        boxes = savedBoxes
+        restoring = false
+        refreshPreview()
+    }
+
     func load(_ data: Data?, custom: String, rules: [RegexRule], detectNames: Bool = false) {
         queue = []
         queueIndex = 0
@@ -271,6 +285,7 @@ struct ImageNotice: Equatable {
     }
 
     private func load(_ source: ImageInput, custom: String, rules: [RegexRule], detectNames: Bool = false) {
+        onBeforeReplace()
         let token = UUID()
         loadGeneration = token
         exportRevision = UUID()
@@ -356,15 +371,25 @@ struct ImageNotice: Equatable {
         matchWorker = Task {
             while let job = pendingMatch {
                 pendingMatch = nil
+                let reserved = reservedPlaceholders
                 let found = await Task.detached(priority: .userInitiated) {
-                    job.lines.detectedBoxes(custom: job.custom, rules: job.rules, detectNames: job.detectNames)
+                    job.lines.detectedBoxes(custom: job.custom, rules: job.rules, detectNames: job.detectNames, reservedPlaceholders: reserved)
                 }.value
                 guard job.token == matchGeneration else { continue }
-                boxes = found + boxes.filter { $0.label == "Manual" }
+                let synced = RedactionBox.synchronizedLabels(for: found, reservedPlaceholders: reservedPlaceholders)
+                boxes = synced + boxes.filter { $0.label == "Manual" }
             }
             matching = false
             matchWorker = nil
         }
+    }
+
+    func syncReservedPlaceholders(_ reserved: [String: String]) {
+        guard reserved != reservedPlaceholders else { return }
+        reservedPlaceholders = reserved
+        guard !boxes.isEmpty else { return }
+        let updated = RedactionBox.synchronizedLabels(for: boxes, reservedPlaceholders: reserved)
+        if updated != boxes { boxes = updated }
     }
 
     func setMask(ids: Set<UUID>? = nil, enabled: Bool) {
@@ -439,10 +464,14 @@ struct ImageNotice: Equatable {
                 }
                 copiedChange = pasteboard.changeCount
                 notice = ImageNotice(text: "Redacted PNG copied.")
+                onCommitExport()
             } else if let destination {
                 do {
                     try await ImageIOService.shared.write(data, to: destination)
-                    if snapshot.revision == exportRevision { notice = ImageNotice(text: "PNG saved.") }
+                    if snapshot.revision == exportRevision {
+                        notice = ImageNotice(text: "PNG saved.")
+                        onCommitExport()
+                    }
                 } catch {
                     if snapshot.revision == exportRevision { notice = ImageNotice(text: "Could not save PNG.", isError: true) }
                 }
@@ -623,7 +652,7 @@ struct ImageNotice: Equatable {
 
 struct ImageWorkspace: View {
     @Bindable var session: ImageSession
-    @Binding var imageMode: Bool
+    @Binding var mode: WorkspaceMode
     @Binding var detectNames: Bool
     let custom: String
     let rules: [RegexRule]
@@ -656,7 +685,7 @@ struct ImageWorkspace: View {
     private var workspace: some View {
         HStack(alignment: .top, spacing: 20) {
             VStack(alignment: .leading, spacing: 20) {
-                WorkspaceHeader(imageMode: $imageMode)
+                WorkspaceHeader(mode: $mode)
                 WorkspaceSummaryBar(
                     originalTitle: "Original image", originalValue: session.image.map { "\($0.width) × \($0.height) pixels" } ?? "No image",
                     maskedTitle: "Masked areas", maskedValue: "\(session.boxes.filter { $0.enabled }.count) areas",
@@ -901,6 +930,8 @@ struct ImageWorkspace: View {
                 coordinate("Width", index, \.size.width, 0.001...max(0.001, 1-session.boxes[index].rect.minX))
                 coordinate("Height", index, \.size.height, 0.001...max(0.001, 1-session.boxes[index].rect.minY))
             }
+            Text("Skipped numbers stay reserved in Unmask until Clear data or New Project.")
+                .font(.caption2).foregroundStyle(.secondary)
         }.padding(20).frame(maxHeight: .infinity).background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.7)))
     }

@@ -18,11 +18,24 @@ enum MaskStyle: String, CaseIterable, Identifiable, Sendable {
 
 struct RedactionBox: Identifiable, Equatable {
     let id = UUID()
-    let label: String
+    var label: String
     // Unit coordinates, origin at top left, independent of zoom.
     var rect: CGRect
     var enabled = true
     var originalText: String = ""
+    var resolvedLabel: String? = nil
+
+    /// Reassigns `resolvedLabel` (`[KIND_N]`) so identical values reuse any matching
+    /// reserved placeholder and distinct values skip indices already reserved by another mode.
+    static func synchronizedLabels(for boxes: [RedactionBox], reservedPlaceholders: [String: String]) -> [RedactionBox] {
+        guard !boxes.isEmpty else { return boxes }
+        let labels = placeholderLabels(for: boxes, reservedPlaceholders: reservedPlaceholders, ignoreResolved: true)
+        return zip(boxes, labels).map { box, label in
+            var copy = box
+            copy.resolvedLabel = label
+            return copy
+        }
+    }
 
     fileprivate static func paddedNormalizedRect(_ rect: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
         CGRect(x: rect.minX, y: 1 - rect.maxY, width: rect.width, height: rect.height)
@@ -43,14 +56,16 @@ struct RedactionBox: Identifiable, Equatable {
         return "\(label.replacingOccurrences(of: " · ", with: "_"))\u{0}\(originalText)"
     }
 
-    static func placeholderLabels(for boxes: [RedactionBox]) -> [String] {
+    static func placeholderLabels(for boxes: [RedactionBox], reservedPlaceholders: [String: String] = [:], ignoreResolved: Bool = false) -> [String] {
         var counts: [String: Int] = [:]
         var seen: [String: String] = [:]
         return boxes.map { box in
+            if !ignoreResolved, reservedPlaceholders.isEmpty, let resolved = box.resolvedLabel {
+                return resolved
+            }
             if let key = box.groupKey, let existing = seen[key] { return existing }
             let kind = box.label.replacingOccurrences(of: " · ", with: "_")
-            counts[kind, default: 0] += 1
-            let label = "[\(kind)_\(counts[kind]!)]"
+            let label = Masker.nextPlaceholder(for: kind, original: box.originalText, counts: &counts, reservedPlaceholders: reservedPlaceholders)
             if let key = box.groupKey { seen[key] = label }
             return label
         }
@@ -109,7 +124,7 @@ extension Array where Element == OCRLine {
     /// lines (both mid-token wraps without spaces and multi-word wraps with spaces). Each
     /// matched line segment receives its own `RedactionBox` so surrounding normal text on the
     /// same lines is not covered, while sharing `originalText` and `label` so placeholders match.
-    func detectedBoxes(custom: String, rules: [RegexRule], detectNames: Bool = false) -> [RedactionBox] {
+    func detectedBoxes(custom: String, rules: [RegexRule], detectNames: Bool = false, reservedPlaceholders: [String: String] = [:]) -> [RedactionBox] {
         var candidates: [RedactionBox] = []
         for block in adjacentBlocks() {
             for line in block {
@@ -120,7 +135,7 @@ extension Array where Element == OCRLine {
                 candidates.append(contentsOf: block.detectedJoined(separator: " ", custom: custom, rules: rules, detectNames: detectNames))
             }
         }
-        return Self.deduplicated(candidates)
+        return RedactionBox.synchronizedLabels(for: Self.deduplicated(candidates), reservedPlaceholders: reservedPlaceholders)
     }
 
     private func adjacentBlocks() -> [[OCRLine]] {

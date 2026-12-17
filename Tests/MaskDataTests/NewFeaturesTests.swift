@@ -254,4 +254,174 @@ final class NewFeaturesTests: XCTestCase {
         RedactLensAppDelegate.allowQuit = true
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
     }
+
+    func testUnmaskReplyRestoresPlaceholdersInSinglePassWithoutDoubleSubstitution() {
+        let mappings = [
+            UnmaskMapping(placeholder: "[EMAIL_1]", original: "alice+[EMAIL_2]@example.com"),
+            UnmaskMapping(placeholder: "[EMAIL_2]", original: "bob@example.com"),
+            UnmaskMapping(placeholder: "[SECRET_1]", original: "sk-live-999")
+        ]
+        let reply = "User [EMAIL_1] uses [SECRET_1]. Repeat: [SECRET_1]."
+        let restored = Masker.unmaskReply(reply, using: mappings)
+        XCTAssertEqual(restored.text, "User alice+[EMAIL_2]@example.com uses sk-live-999. Repeat: sk-live-999.")
+        XCTAssertEqual(restored.restoredCount, 3)
+        XCTAssertEqual(restored.restoredPlaceholders, ["[EMAIL_1]", "[SECRET_1]"])
+    }
+
+    func testUnmaskReplyHandlesLongestMatchAndEmptyMappings() {
+        let mappings = [
+            UnmaskMapping(placeholder: "[SECRET_1]", original: "first"),
+            UnmaskMapping(placeholder: "[SECRET_10]", original: "tenth")
+        ]
+        let restored = Masker.unmaskReply("A=[SECRET_10] B=[SECRET_1]", using: mappings)
+        XCTAssertEqual(restored.text, "A=tenth B=first")
+        XCTAssertEqual(restored.restoredCount, 2)
+
+        let empty = Masker.unmaskReply("Hello [SECRET_1]", using: [])
+        XCTAssertEqual(empty.text, "Hello [SECRET_1]")
+        XCTAssertEqual(empty.restoredCount, 0)
+    }
+
+    @MainActor
+    func testAppPreferencesUnmaskClipboardReplyRestoresAndSupportsUndo() {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+
+        let prefs = AppPreferences()
+        pb.clearContents()
+        pb.setString("Contact alice@example.com on https://admin.example.com/login", forType: .string)
+        let maskedCount = prefs.maskClipboard(pasteboard: pb, showHUD: false)
+        XCTAssertEqual(maskedCount, 2)
+        XCTAssertEqual(prefs.lastUnmaskMappings.count, 2)
+
+        let aiReply = "curl -u [EMAIL_1] [URL_1]"
+        pb.clearContents()
+        pb.setString(aiReply, forType: .string)
+
+        let restoredCount = prefs.unmaskClipboardReply(pasteboard: pb, showHUD: false)
+        XCTAssertEqual(restoredCount, 2)
+        XCTAssertEqual(pb.string(forType: .string), "curl -u alice@example.com https://admin.example.com/login")
+
+        XCTAssertTrue(prefs.undoLastQuickMask(pasteboard: pb))
+        XCTAssertEqual(pb.string(forType: .string), aiReply)
+    }
+
+    func testMaskerSynchronizesPlaceholdersWithReservedMappings() {
+        let reserved = [
+            "[EMAIL_1]": "alice@example.com"
+        ]
+        let result = Masker.mask(
+            "Same: alice@example.com New: bob@example.com",
+            custom: "",
+            reservedPlaceholders: reserved
+        )
+        XCTAssertEqual(result.text, "Same: [EMAIL_1] New: [EMAIL_2]")
+    }
+
+    func testRedactionBoxSynchronizedLabelsAvoidsCollisionsAndReusesMatches() {
+        let boxes = [
+            RedactionBox(label: "EMAIL", rect: .zero, originalText: "bob@example.com"),
+            RedactionBox(label: "EMAIL", rect: .zero, originalText: "alice@example.com"),
+            RedactionBox(label: "Manual", rect: .zero, originalText: "")
+        ]
+        let synced = RedactionBox.synchronizedLabels(
+            for: boxes,
+            reservedPlaceholders: ["[EMAIL_1]": "alice@example.com"]
+        )
+        XCTAssertEqual(synced[0].resolvedLabel, "[EMAIL_2]")
+        XCTAssertEqual(synced[1].resolvedLabel, "[EMAIL_1]")
+        XCTAssertEqual(synced[2].resolvedLabel, "[Manual_1]")
+    }
+
+    func testUnmaskProfileExportAndImportRoundTripsAndDeduplicates() throws {
+        let mappings = [
+            UnmaskMapping(placeholder: "[IP_1]", original: "10.0.0.1", source: "Text"),
+            UnmaskMapping(placeholder: "[SECRET_1]", original: "sk-123", source: "Image")
+        ]
+        let data = try RulesStore.exportUnmaskData(mappings: mappings)
+        let imported = try RulesStore.importUnmaskMappings(from: data)
+        XCTAssertEqual(imported, mappings)
+
+        let rawJSON = """
+        {
+          "version": 1,
+          "mappings": [
+            { "placeholder": "[EMAIL_1]", "original": "a@example.com" },
+            { "placeholder": "[EMAIL_1]", "original": "dup@example.com" },
+            { "placeholder": "", "original": "ignored" }
+          ]
+        }
+        """.data(using: .utf8)!
+        let cleaned = try RulesStore.importUnmaskMappings(from: rawJSON)
+        XCTAssertEqual(cleaned, [UnmaskMapping(placeholder: "[EMAIL_1]", original: "a@example.com", source: "Imported")])
+    }
+
+    func testProjectStoreSaveListLoadAndDeleteRoundTrips() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhostPaste-ProjectTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("Ticket4821.ghostpaste")
+        let suiteName = "GhostPaste-ProjectTest-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let sampleBox = SavedRedactionBox(box: RedactionBox(
+            label: "IP",
+            rect: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.1),
+            enabled: true,
+            originalText: "10.0.0.1",
+            resolvedLabel: "[IP_1]"
+        ))
+        let project = GhostPasteProject(
+            name: "Ticket 4821",
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            textSource: "Contact alice@example.com",
+            excludedIDs: ["EMAIL:alice@example.com"],
+            customWords: "InternalCodename",
+            regexRules: [RegexRule(name: "UUID", pattern: #"[0-9a-f]{8}"#)],
+            unmaskMappings: [UnmaskMapping(placeholder: "[IP_1]", original: "10.0.0.1", source: "Image")],
+            imagePNGData: Data([0x89, 0x50, 0x4E, 0x47]),
+            imageBoxes: [sampleBox],
+            maskStyleRaw: MaskStyle.solid.rawValue
+        )
+
+        try ProjectStore.save(project, to: fileURL)
+        let recents = ProjectStore.recordRecent(project, url: fileURL, defaults: defaults)
+        XCTAssertEqual(recents.count, 1)
+        XCTAssertEqual(recents[0].id, project.id)
+        XCTAssertEqual(recents[0].name, "Ticket 4821")
+        XCTAssertEqual(recents[0].url, fileURL)
+
+        let loaded = try ProjectStore.load(from: fileURL)
+        XCTAssertEqual(loaded, project)
+
+        let exported = try ProjectStore.exportData(project)
+        XCTAssertTrue(exported.starts(with: Data("GPZ1".utf8)))
+        let imported = try ProjectStore.importProject(from: exported)
+        XCTAssertEqual(imported, project)
+
+        let remaining = ProjectStore.removeRecent(url: fileURL, defaults: defaults)
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    @MainActor
+    func testImageSessionRestoreRestoresImageBoxesAndStyle() throws {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 80, pixelsHigh: 40,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        let cgImage = try XCTUnwrap(rep.cgImage)
+        let png = try XCTUnwrap(ProjectStore.pngData(from: cgImage))
+
+        let session = ImageSession()
+        let box = RedactionBox(label: "IP", rect: CGRect(x: 0.1, y: 0.1, width: 0.4, height: 0.3), originalText: "10.0.0.1", resolvedLabel: "[IP_3]")
+        session.restore(imageData: png, boxes: [box], style: .blur)
+
+        XCTAssertNotNil(session.image)
+        XCTAssertEqual(session.maskStyle, .blur)
+        XCTAssertEqual(session.boxes.count, 1)
+        XCTAssertEqual(session.boxes[0].resolvedLabel, "[IP_3]")
+    }
 }

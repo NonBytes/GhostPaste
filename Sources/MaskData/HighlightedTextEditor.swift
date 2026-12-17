@@ -57,11 +57,22 @@ final class ScrollSyncCoordinator: NSObject {
 
 final class MaskingNSTextView: NSTextView {
     var onMaskSelection: ((String) -> Void)?
+    var onBeforePaste: (() -> Void)?
     // Lets a toolbar button elsewhere act on "whatever is currently selected", for people who
     // don't reach for right-click: it's handed this view itself, so it can later call
     // maskCurrentSelection() on it directly and get the exact same collapse-the-selection
     // behavior as the context-menu path, instead of reimplementing it against stale state.
     var onSelectionChange: ((String, MaskingNSTextView) -> Void)?
+
+    override func paste(_ sender: Any?) {
+        onBeforePaste?()
+        super.paste(sender)
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        onBeforePaste?()
+        super.pasteAsPlainText(sender)
+    }
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
@@ -243,6 +254,7 @@ struct HighlightedTextEditor: NSViewRepresentable {
     var syncRole: ScrollSyncRole = .left
     var onMaskSelection: ((String) -> Void)? = nil
     var onSelectionChange: ((String, MaskingNSTextView) -> Void)? = nil
+    var onBeforePaste: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -265,6 +277,7 @@ struct HighlightedTextEditor: NSViewRepresentable {
         let editor = scroll.documentView as! MaskingNSTextView
         editor.onMaskSelection = onMaskSelection
         editor.onSelectionChange = onSelectionChange
+        editor.onBeforePaste = onBeforePaste
         if editor.string != text {
             let selections = editor.selectedRanges
             editor.string = text

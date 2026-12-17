@@ -68,4 +68,28 @@ enum RulesStore {
         }
         return result
     }
+
+    struct UnmaskProfile: Codable, Equatable, Sendable {
+        var version = 1
+        var mappings: [UnmaskMapping]
+    }
+
+    static func exportUnmaskData(mappings: [UnmaskMapping]) throws -> Data {
+        let profile = UnmaskProfile(mappings: mappings)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(profile)
+    }
+
+    static func importUnmaskMappings(from data: Data) throws -> [UnmaskMapping] {
+        let profile = try JSONDecoder().decode(UnmaskProfile.self, from: data)
+        var seen: Set<String> = []
+        return profile.mappings.compactMap { item in
+            let placeholder = item.placeholder.trimmingCharacters(in: .whitespacesAndNewlines)
+            let original = item.original
+            guard !placeholder.isEmpty, !original.isEmpty, seen.insert(placeholder).inserted else { return nil }
+            let source = item.source.isEmpty ? "Imported" : item.source
+            return UnmaskMapping(placeholder: placeholder, original: original, source: source)
+        }
+    }
 }
