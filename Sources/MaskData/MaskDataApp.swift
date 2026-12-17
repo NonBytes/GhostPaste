@@ -120,6 +120,11 @@ final class AppPreferences {
             UserDefaults.standard.set(smartPlaceholderNaming, forKey: "smartPlaceholderNaming")
         }
     }
+    var localAIAssist: Bool {
+        didSet {
+            UserDefaults.standard.set(localAIAssist, forKey: "localAIAssist")
+        }
+    }
     var launchAtLogin: Bool {
         didSet {
             UserDefaults.standard.set(launchAtLogin, forKey: "launchAtLogin")
@@ -167,6 +172,7 @@ final class AppPreferences {
         let savedUnmaskHotkey = UserDefaults.standard.string(forKey: "quickUnmaskHotkey").flatMap(QuickUnmaskHotkey.init(rawValue:))
         self.quickUnmaskHotkey = savedUnmaskHotkey ?? .ctrlOptionU
         self.smartPlaceholderNaming = UserDefaults.standard.object(forKey: "smartPlaceholderNaming") as? Bool ?? true
+        self.localAIAssist = UserDefaults.standard.bool(forKey: "localAIAssist")
         self.launchAtLogin = UserDefaults.standard.bool(forKey: "launchAtLogin")
         self.hideDockIcon = UserDefaults.standard.bool(forKey: "hideDockIcon")
         self.showQuickMaskHUD = UserDefaults.standard.object(forKey: "showQuickMaskHUD") as? Bool ?? true
@@ -965,6 +971,16 @@ struct ContentView: View {
                         .disabled(!masking.isCurrent(maskInput))
                         .help("Expand and edit text")
                         .accessibilityLabel("Expand and edit text")
+                        if prefs.localAIAssist {
+                            Button {
+                                runLocalAIAssist()
+                            } label: {
+                                Label(LocalAIManager.shared.isScanning ? "Scanning…" : "AI Assist", systemImage: "sparkles")
+                            }
+                            .buttonStyle(ActionButtonStyle())
+                            .disabled(!LocalAIManager.shared.isReady || LocalAIManager.shared.isScanning || source.isEmpty)
+                            .help(LocalAIManager.shared.isReady ? "Scan with local Qwen2.5-0.5B for missed sensitive values" : "Download Qwen2.5-0.5B in Settings first")
+                        }
                     }.frame(height: 36)
                     MaskablePreviewText(result: result, editedOutput: editedOutput, scrollSync: scrollSync, syncRole: .right, onMaskSelection: { selected in
                         prefs.pushCustomUndo()
@@ -1472,6 +1488,29 @@ struct ContentView: View {
               let content = try? String(contentsOf: url, encoding: .utf8) else { return }
         source = content
         editedOutput = nil
+    }
+
+    private func runLocalAIAssist() {
+        let maskedSnapshot = result.text
+        let sourceSnapshot = source
+        Task {
+            let suggestions = await LocalAIManager.shared.suggestSensitiveValues(
+                in: maskedSnapshot,
+                originalSource: sourceSnapshot
+            )
+            guard !suggestions.isEmpty, source == sourceSnapshot else { return }
+            prefs.pushCustomUndo()
+            for item in suggestions {
+                prefs.custom = CustomWords.merging(item.value, into: prefs.custom)
+                if customPlaceholders[item.value] == nil,
+                   let normalized = Masker.normalizedCustomPlaceholder(item.label),
+                   !isPlaceholderInUse(normalized, excludingOriginal: item.value) {
+                    customPlaceholders[item.value] = normalized
+                }
+            }
+            masking.update(maskInput)
+            markProjectDirty()
+        }
     }
 
     private func exportMaskedTextFile() {

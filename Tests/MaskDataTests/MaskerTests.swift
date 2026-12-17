@@ -265,3 +265,22 @@ import Testing
     #expect(QuickUnmaskHotkey.off.modifiers == 0)
     #expect(QuickUnmaskHotkey.ctrlOptionU.keyCode != QuickMaskHotkey.ctrlOptionM.keyCode)
 }
+
+@Test func localAIParseSuggestionsFiltersHallucinationsAndSanitizesLabels() {
+    let source = "Customer Somchai has door pin 4499 and [SECRET_1]."
+    let raw = """
+    Here is the JSON:
+    [
+      {"value": "Somchai", "label": "customer name"},
+      {"value": "4499", "label": "door pin!"},
+      {"value": "NonExistentValue", "label": "FAKE"},
+      {"value": "[SECRET_1]", "label": "DUP"},
+      {"value": "Somchai", "label": "DUPLICATE"}
+    ]
+    """
+    let parsed = LocalAIManager.parseSuggestions(from: raw, sourceText: source)
+    #expect(parsed == [
+        LocalAISuggestion(value: "Somchai", label: "CUSTOMER_NAME"),
+        LocalAISuggestion(value: "4499", label: "DOOR_PIN")
+    ])
+}
