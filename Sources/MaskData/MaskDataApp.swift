@@ -334,6 +334,7 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     @MainActor static var pendingURLs: [URL] = []
     @MainActor static var allowQuit = false
     @MainActor static var hideDockWhenClosed = false
+    @MainActor static var confirmSaveIfDirty: () -> Bool = { true }
 
     @MainActor static func consumePendingURLs() -> [URL] {
         let urls = pendingURLs
@@ -362,6 +363,7 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         case .alertFirstButtonReturn:
             hideAllWindows()
         case .alertSecondButtonReturn:
+            guard confirmSaveIfDirty() else { return }
             allowQuit = true
             NSApplication.shared.terminate(nil)
         default:
@@ -574,6 +576,7 @@ struct MenuBarContentView: View {
         }
         Divider()
         Button("Quit GhostPaste") {
+            guard RedactLensAppDelegate.confirmSaveIfDirty() else { return }
             RedactLensAppDelegate.allowQuit = true
             NSApplication.shared.terminate(nil)
         }
@@ -815,8 +818,21 @@ struct ContentView: View {
         return true
     }
 
+    private var hasProjectContent: Bool {
+        !source.isEmpty
+            || session.image != nil
+            || !session.boxes.isEmpty
+            || !projects.projectMappings.isEmpty
+            || !customPlaceholders.isEmpty
+    }
+
     private func markProjectDirty() {
-        if !restoringProject { projects.isDirty = true }
+        guard !restoringProject else { return }
+        if projects.activeProjectID == nil && !hasProjectContent {
+            projects.isDirty = false
+        } else {
+            projects.isDirty = true
+        }
     }
 
     private var textWorkspace: some View {
@@ -1088,10 +1104,31 @@ struct ContentView: View {
         markProjectDirty()
     }
 
+    private func confirmSaveIfDirty() -> Bool {
+        guard projects.isDirty else { return true }
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Save changes to \"\(projects.activeProjectName)\"?"
+        alert.informativeText = "Your project has unsaved changes. If you don't save, your recent edits will be lost."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don't Save")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return saveCurrentProject(saveAs: false)
+        case .alertSecondButtonReturn:
+            return true
+        default:
+            return false
+        }
+    }
+
     private func wireProjects() {
+        RedactLensAppDelegate.confirmSaveIfDirty = confirmSaveIfDirty
         projects.onNewProject = newProject
-        projects.onSaveProject = { saveCurrentProject(saveAs: false) }
-        projects.onSaveProjectAs = { saveCurrentProject(saveAs: true) }
+        projects.onSaveProject = { _ = saveCurrentProject(saveAs: false) }
+        projects.onSaveProjectAs = { _ = saveCurrentProject(saveAs: true) }
         projects.onOpenProject = openProjectFileFromPanel
         projects.onOpenRecentProject = { recent in openProjectFile(at: recent.url) }
         projects.onRenameProject = renameCurrentProject
@@ -1128,6 +1165,7 @@ struct ContentView: View {
     }
 
     private func newProject() {
+        guard confirmSaveIfDirty() else { return }
         restoringProject = true
         session.clear()
         source = ""
@@ -1161,15 +1199,18 @@ struct ContentView: View {
         )
     }
 
-    private func saveCurrentProject(saveAs: Bool) {
+    @discardableResult
+    private func saveCurrentProject(saveAs: Bool) -> Bool {
         if !saveAs, let url = projects.activeProjectURL, let existingID = projects.activeProjectID {
             let project = snapshotProject(id: existingID, name: projects.activeProjectName)
             do {
                 try ProjectStore.save(project, to: url)
                 projects.isDirty = false
                 projects.recentProjects = ProjectStore.recordRecent(project, url: url)
-            } catch {}
-            return
+                return true
+            } catch {
+                return false
+            }
         }
 
         let suggestedBase: String
@@ -1190,7 +1231,7 @@ struct ContentView: View {
         if let currentURL = projects.activeProjectURL {
             panel.directoryURL = currentURL.deletingLastPathComponent()
         }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
 
         let targetName = url.deletingPathExtension().lastPathComponent
         let targetID = saveAs ? UUID() : (projects.activeProjectID ?? UUID())
@@ -1202,7 +1243,10 @@ struct ContentView: View {
             projects.activeProjectName = project.name
             projects.isDirty = false
             projects.recentProjects = ProjectStore.recordRecent(project, url: url)
-        } catch {}
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func renameCurrentProject() {
@@ -1219,14 +1263,18 @@ struct ContentView: View {
     }
 
     private func openProjectFileFromPanel() {
+        guard confirmSaveIfDirty() else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.init(filenameExtension: "ghostpaste") ?? .json, .json]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        openProjectFile(at: url)
+        openProjectFile(at: url, skipUnsavedCheck: true)
     }
 
-    private func openProjectFile(at url: URL) {
+    private func openProjectFile(at url: URL, skipUnsavedCheck: Bool = false) {
+        if !skipUnsavedCheck {
+            guard confirmSaveIfDirty() else { return }
+        }
         guard let project = try? ProjectStore.load(from: url) else {
             projects.recentProjects = ProjectStore.removeRecent(url: url)
             return
