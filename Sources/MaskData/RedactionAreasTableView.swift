@@ -37,9 +37,10 @@ struct RedactionAreasTableView: View {
                     Text("\(session.boxes.count) areas • Toggle Mask per row").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(allMasked ? "Unmask all" : "Mask all") {
-                    session.setMask(enabled: !allMasked)
-                }.buttonStyle(ActionButtonStyle()).disabled(session.boxes.isEmpty)
+                if !session.boxes.isEmpty {
+                    MaskAllButton(allMasked: allMasked) { session.setMask(enabled: !allMasked) }
+                        .accessibilityLabel(allMasked ? "Unmask all areas" : "Mask all areas")
+                }
             }
             SearchField(prompt: "Filter redaction areas", text: $search)
             Table(filteredBoxes, selection: $selection) {

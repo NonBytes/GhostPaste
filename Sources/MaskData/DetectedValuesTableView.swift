@@ -38,19 +38,10 @@ struct DetectedValuesTableView: View {
                 }
                 Spacer()
                 if !replacements.isEmpty {
-                    Button {
+                    MaskAllButton(allMasked: allMasked) {
                         if allMasked { excluded.formUnion(replacements.map(\.id)) }
                         else { excluded.subtract(replacements.map(\.id)) }
-                    } label: {
-                        Label(allMasked ? "Unmask all" : "Mask all",
-                              systemImage: allMasked ? "eye" : "eye.slash")
-                            .labelStyle(.titleAndIcon)
                     }
-                    .buttonStyle(.plain)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.blue)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(Theme.blue.opacity(0.1), in: Capsule())
                     .accessibilityLabel(allMasked ? "Unmask all values" : "Mask all values")
                 }
             }

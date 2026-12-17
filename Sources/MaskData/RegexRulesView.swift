@@ -46,7 +46,11 @@ struct RegexRulesView: View {
                     Label("Add preset", systemImage: "sparkles")
                 }
                 .menuStyle(.borderlessButton)
+                .font(.system(size: 13, weight: .medium))
                 .fixedSize()
+                .padding(.horizontal, 14).frame(height: 36)
+                .background(.white, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.border.opacity(0.8)))
                 Button("Add rule", systemImage: "curlybraces") {
                     draft = RegexRule(name: "", pattern: "")
                     sample = ""
@@ -152,13 +156,13 @@ struct RegexRulesView: View {
             HStack {
                 Toggle("Enable rule", isOn: $draft.isEnabled).toggleStyle(ThemeToggleStyle())
                 Spacer()
-                Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { editing = false }.buttonStyle(ActionButtonStyle()).keyboardShortcut(.cancelAction)
                 Button("Save") {
                     guard validationError == nil else { return }
                     if let index = rules.firstIndex(where: { $0.id == draft.id }) { rules[index] = draft }
                     else { rules.append(draft) }
                     editing = false
-                }.keyboardShortcut(.defaultAction).disabled(validationError != nil)
+                }.buttonStyle(ActionButtonStyle(primary: true)).keyboardShortcut(.defaultAction).disabled(validationError != nil)
             }
         }
         .padding(24).frame(width: 580)

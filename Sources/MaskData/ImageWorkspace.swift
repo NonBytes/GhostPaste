@@ -497,17 +497,12 @@ struct ImageWorkspace: View {
         HStack(alignment: .top, spacing: 20) {
             VStack(alignment: .leading, spacing: 20) {
                 WorkspaceHeader(imageMode: $imageMode)
-                HStack(spacing: 0) {
-                    summary("Original image", session.image.map { "\($0.width) × \($0.height) pixels" } ?? "No image")
-                    Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
-                    summary("Masked areas", "\(session.boxes.filter { $0.enabled }.count) areas")
-                    Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("OCR time").font(.caption).opacity(0.85)
-                        OCRTimingView(session: session).font(.headline)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
-                }.padding(.vertical, 16).foregroundStyle(.white)
-                    .background(Theme.blue, in: RoundedRectangle(cornerRadius: 12))
+                WorkspaceSummaryBar(
+                    originalTitle: "Original image", originalValue: session.image.map { "\($0.width) × \($0.height) pixels" } ?? "No image",
+                    maskedTitle: "Masked areas", maskedValue: "\(session.boxes.filter { $0.enabled }.count) areas",
+                    trailingTitle: "OCR time") {
+                        OCRTimingView(session: session)
+                    }
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -565,11 +560,26 @@ struct ImageWorkspace: View {
                     }
                     HStack {
                         Text("Mask style").font(.callout)
-                        Picker("Mask style", selection: $session.maskStyle) {
+                        HStack(spacing: 4) {
                             ForEach(MaskStyle.allCases) { style in
-                                Text(style.rawValue).tag(style)
+                                Button {
+                                    session.maskStyle = style
+                                } label: {
+                                    Text(style.rawValue)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .padding(.horizontal, 12).frame(height: 32)
+                                        .foregroundStyle(session.maskStyle == style ? .white : Theme.blue)
+                                        .background(session.maskStyle == style ? Theme.blue : .clear,
+                                                    in: RoundedRectangle(cornerRadius: 8))
+                                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(session.maskStyle == style ? .isSelected : [])
+                                .accessibilityLabel("Mask style: " + style.rawValue)
                             }
-                        }.pickerStyle(.segmented).labelsHidden()
+                        }
+                        .padding(4).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border.opacity(0.7)))
                     }
                     Toggle("Detect names & orgs (on-device)", isOn: $detectNames).toggleStyle(ThemeToggleStyle())
                     HStack {
@@ -609,7 +619,7 @@ struct ImageWorkspace: View {
                         .disabled(!ready)
                 }
             }.frame(maxWidth: .infinity)
-            sidebar.frame(width: 310).frame(maxHeight: .infinity)
+            sidebar.frame(width: Theme.sidebarWidth).frame(maxHeight: .infinity)
         }.buttonStyle(ActionButtonStyle()).padding(24).frame(minWidth: 1220, minHeight: 780)
             .background(Theme.background).tint(Theme.blue)
         .dropDestination(for: URL.self) { urls, _ in
@@ -629,13 +639,6 @@ struct ImageWorkspace: View {
         .sheet(isPresented: $showingAreasTable) {
             RedactionAreasTableView(session: session)
         }
-    }
-
-    private func summary(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.caption).opacity(0.85)
-            Text(value).font(.headline)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
     }
 
     private var ready: Bool { session.canExport }
@@ -674,16 +677,10 @@ struct ImageWorkspace: View {
                 Label("Redaction areas", systemImage: "rectangle.stack").font(.headline)
                 Spacer(minLength: 0)
                 if !session.boxes.isEmpty {
-                    Button {
-                        let enable = !session.boxes.allSatisfy { $0.enabled }
-                        var updated = session.boxes
-                        for i in updated.indices { updated[i].enabled = enable }
-                        session.boxes = updated
-                    } label: {
-                        Image(systemName: session.boxes.allSatisfy { $0.enabled } ? "eye" : "eye.slash")
-                    }.buttonStyle(.plain).foregroundStyle(Theme.blue)
-                        .padding(7).background(Theme.blue.opacity(0.1), in: Capsule())
-                        .help(session.boxes.allSatisfy { $0.enabled } ? "Unmask all areas" : "Mask all areas")
+                    MaskAllButton(allMasked: session.boxes.allSatisfy { $0.enabled }) {
+                        session.setMask(enabled: !session.boxes.allSatisfy { $0.enabled })
+                    }
+                    .accessibilityLabel(session.boxes.allSatisfy { $0.enabled } ? "Unmask all areas" : "Mask all areas")
                 }
                 Button { showingAreasTable = true } label: {
                     Text("\(session.boxes.count)").font(.caption.bold()).foregroundStyle(Theme.blue)

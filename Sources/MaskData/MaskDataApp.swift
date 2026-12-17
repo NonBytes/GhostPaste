@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 enum Theme {
+    static let sidebarWidth: CGFloat = 340
     static let blue = Color(red: 0, green: 0.48, blue: 1)
     static let green = Color(red: 0.16, green: 0.67, blue: 0.28)
     static let background = Color(red: 0.96, green: 0.96, blue: 0.97)
@@ -312,16 +313,12 @@ struct ContentView: View {
             WorkspaceHeader(imageMode: $imageMode)
 
 
-            HStack(spacing: 0) {
-                summary("Original text", value: "\(source.count) characters")
-                Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
-                summary("Masked values", value: "\(result.counts.values.reduce(0, +)) values")
-                Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
-                summary("Automatic detection", value: prefs.automatic ? "Enabled" : "Disabled")
-            }
-            .padding(.vertical, 16)
-            .foregroundStyle(.white)
-            .background(Theme.blue, in: RoundedRectangle(cornerRadius: 12))
+            WorkspaceSummaryBar(
+                originalTitle: "Original text", originalValue: "\(source.count) characters",
+                maskedTitle: "Masked values", maskedValue: "\(result.counts.values.reduce(0, +)) values",
+                trailingTitle: "Automatic detection") {
+                    Text(prefs.automatic ? "Enabled" : "Disabled")
+                }
 
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -417,7 +414,7 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity)
         ComparisonView(replacements: result.replacements, excluded: $excluded)
-            .frame(width: 310)
+            .frame(width: Theme.sidebarWidth)
             .frame(maxHeight: .infinity)
         }
         .padding(24)
@@ -522,15 +519,6 @@ struct ContentView: View {
         wordsWindow = window
     }
 
-    private func summary(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.8))
-            Text(value).font(.title3.bold())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-    }
-
     private func editor(_ binding: Binding<String>) -> some View {
         HighlightedTextEditor(text: binding, replacements: [], fontSize: 13, scrollSync: scrollSync, syncRole: .left) { selected in
             prefs.custom = CustomWords.merging(selected, into: prefs.custom)
@@ -578,6 +566,23 @@ struct ThemeToggleStyle: ToggleStyle {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+struct MaskAllButton: View {
+    let allMasked: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(allMasked ? "Unmask all" : "Mask all", systemImage: allMasked ? "eye" : "eye.slash")
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.plain)
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(Theme.blue)
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(Theme.blue.opacity(0.1), in: Capsule())
     }
 }
 
@@ -663,21 +668,10 @@ struct ComparisonView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 0)
                 if !replacements.isEmpty {
-                    Button {
+                    MaskAllButton(allMasked: allMasked) {
                         if allMasked { excluded.formUnion(replacements.map(\.id)) }
                         else { excluded.subtract(replacements.map(\.id)) }
-                    } label: {
-                        Label(allMasked ? "Unmask all" : "Mask all",
-                              systemImage: allMasked ? "eye" : "eye.slash")
-                            .labelStyle(.titleAndIcon)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    .buttonStyle(.plain)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.blue)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Theme.blue.opacity(0.1), in: Capsule())
                     .accessibilityLabel(allMasked ? "Unmask all values" : "Mask all values")
                 }
                 Button { showingTable = true } label: {
@@ -828,6 +822,43 @@ enum Brand {
     }
 }
 
+
+// Both workspaces use one layout so changing tabs never resizes the summary.
+struct WorkspaceSummaryBar<TrailingValue: View>: View {
+    let originalTitle: String
+    let originalValue: String
+    let maskedTitle: String
+    let maskedValue: String
+    let trailingTitle: String
+    @ViewBuilder let trailingValue: TrailingValue
+
+    var body: some View {
+        HStack(spacing: 0) {
+            metric(originalTitle) { Text(originalValue) }
+            separator
+            metric(maskedTitle) { Text(maskedValue) }
+            separator
+            metric(trailingTitle) { trailingValue }
+        }
+        .frame(height: 76)
+        .foregroundStyle(.white)
+        .background(Theme.blue, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var separator: some View {
+        Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 36)
+    }
+
+    private func metric<Value: View>(_ title: String, @ViewBuilder value: () -> Value) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.8))
+            value().font(.title3.bold())
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+    }
+}
 
 struct WorkspaceHeader: View {
     @Binding var imageMode: Bool

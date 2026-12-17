@@ -91,7 +91,7 @@ struct ExpandedTextEditor: View {
             }
         }
         ComparisonView(replacements: result.replacements, excluded: $excluded)
-            .frame(width: 310)
+            .frame(width: Theme.sidebarWidth)
         }
         .padding(24).frame(minWidth: 1060, minHeight: 560)
         .onChange(of: result.text) { _, newValue in text = newValue }

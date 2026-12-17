@@ -158,14 +158,14 @@ struct CustomWordsView: View {
 
     private var wordEditor: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(original == nil ? "Add a word to mask" : "Edit word").font(.headline)
+            Text(original == nil ? "Add a word to mask" : "Edit word").font(.title3.bold())
             TextField("Customer name, company, or value to mask", text: $draft)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { if validDraft { save() } }
             HStack {
                 Spacer()
-                Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
-                Button("Save") { save() }.keyboardShortcut(.defaultAction)
+                Button("Cancel") { editing = false }.buttonStyle(ActionButtonStyle()).keyboardShortcut(.cancelAction)
+                Button("Save") { save() }.buttonStyle(ActionButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                     .disabled(!validDraft)
             }
         }.padding(24).frame(width: 430)
