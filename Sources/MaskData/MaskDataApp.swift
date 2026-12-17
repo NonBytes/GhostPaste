@@ -472,6 +472,21 @@ struct ContentView: View {
             session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
             NSApplication.shared.activate(ignoringOtherApps: true)
         }
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            let wasEmpty = RedactLensAppDelegate.pendingURLs.isEmpty
+            RedactLensAppDelegate.pendingURLs.append(url)
+            if wasEmpty {
+                Task { @MainActor in
+                    await Task.yield()
+                    let files = RedactLensAppDelegate.consumePendingURLs()
+                    guard !files.isEmpty else { return }
+                    imageMode = true
+                    session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+                    NSApplication.shared.activate(ignoringOtherApps: true)
+                }
+            }
+        }
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
             guard !files.isEmpty else { return false }
