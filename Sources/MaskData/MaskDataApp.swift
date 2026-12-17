@@ -1297,7 +1297,9 @@ struct ContentView: View {
             projects.isDirty = false
             projects.recentProjects = ProjectStore.recordRecent(project, url: url)
         } else {
-            projects.isDirty = true
+            if !saveCurrentProject(saveAs: false) {
+                projects.isDirty = true
+            }
         }
     }
 
