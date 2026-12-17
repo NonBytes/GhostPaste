@@ -60,13 +60,18 @@ struct ImageNotice: Equatable {
         matching = false
     }
 
+    // Set while a canvas drag (resize or move) is live, so the box being dragged is left out of
+    // the baked preview: its stale old position would otherwise linger until the 60ms debounce
+    // below settles. The view draws that one box itself for the moment, following the drag exactly.
+    var dragExclusion: RedactionBox.ID? { didSet { refreshPreview() } }
+
     private func refreshPreview() {
         let token = UUID()
         previewGeneration = token
         guard let image else { previewTask?.cancel(); renderedPreview = nil; return }
         guard !previewRendering else { return }
         previewTask?.cancel()
-        let boxes = boxes, style = maskStyle
+        let boxes = boxes.filter { $0.id != dragExclusion }, style = maskStyle
         guard boxes.contains(where: { $0.enabled }) else { renderedPreview = image; return }
         previewTask = Task {
             // Coalesce slider edits while leaving drawing and scrolling responsive.
@@ -86,12 +91,25 @@ struct ImageNotice: Equatable {
         didSet {
             exportRevision = UUID()
             refreshPreview()
-            if !restoring && oldValue != boxes {
-                undoStack.append(oldValue)
-                if undoStack.count > 60 { undoStack.removeFirst() }
-                redoStack.removeAll()
+            if !restoring && !coalescingUndo && oldValue != boxes {
+                history.push(oldValue)
             }
         }
+    }
+    @ObservationIgnored private var coalescingUndo = false
+
+    // Groups every box.rect change between this call and endCoalescedEdit() into the one undo step
+    // that preceded it, so dragging a box (or a slider) counts as a single action instead of one
+    // step per pixel/tick of the gesture. Call at the first onChanged of a drag, or when a slider's
+    // onEditingChanged fires true.
+    func beginCoalescedEdit() {
+        guard !coalescingUndo else { return }
+        coalescingUndo = true
+        history.push(boxes)
+    }
+
+    func endCoalescedEdit() {
+        coalescingUndo = false
     }
     var maskStyle: MaskStyle = .placeholder { didSet { exportRevision = UUID(); refreshPreview() } }
     var placeholders: Bool {
@@ -99,27 +117,23 @@ struct ImageNotice: Equatable {
         set { maskStyle = newValue ? .placeholder : .solid }
     }
     private var restoring = false
-    private var undoStack: [[RedactionBox]] = []
-    private var redoStack: [[RedactionBox]] = []
-    var canUndo: Bool { !undoStack.isEmpty }
-    var canRedo: Bool { !redoStack.isEmpty }
+    @ObservationIgnored private var history = UndoRedoStack<[RedactionBox]>()
+    var canUndo: Bool { history.canUndo }
+    var canRedo: Bool { history.canRedo }
     func undo() {
-        guard let previous = undoStack.popLast() else { return }
-        redoStack.append(boxes)
+        guard let previous = history.undo(current: boxes) else { return }
         restoring = true
         boxes = previous
         restoring = false
     }
     func redo() {
-        guard let next = redoStack.popLast() else { return }
-        undoStack.append(boxes)
+        guard let next = history.redo(current: boxes) else { return }
         restoring = true
         boxes = next
         restoring = false
     }
     private func resetHistory() {
-        undoStack.removeAll()
-        redoStack.removeAll()
+        history.reset()
     }
     var original = false
     var zoom = 1.0
@@ -473,6 +487,7 @@ struct ImageWorkspace: View {
     let regex: () -> Void
     @GestureState private var draft: CGRect?
     @GestureState private var resizeAnchor: ResizeAnchor?
+    @GestureState private var moveAnchor: MoveAnchor?
     @State private var targeted = false
     @State private var selected: UUID?
     @State private var showingAreasTable = false
@@ -788,12 +803,23 @@ struct ImageWorkspace: View {
         session.original ? image : (session.renderedPreview ?? image)
     }
 
+    // index is captured when this view is built; a slider drag held open across an Undo/Redo or a
+    // box removal (which can change session.boxes' count mid-gesture) would otherwise still fire
+    // its old get/set against a now out-of-range index and crash. Every access is bounds-checked.
     private func coordinate(_ title: String, _ index: Int, _ key: WritableKeyPath<CGRect, CGFloat>, _ limits: ClosedRange<CGFloat>) -> some View {
         HStack {
             Text(title).frame(width: 45, alignment: .leading)
-            Slider(value: Binding(get: { session.boxes[index].rect[keyPath: key] },
-                                  set: { session.boxes[index].rect[keyPath: key] = $0 }), in: limits)
-            Text("\(Int(session.boxes[index].rect[keyPath: key]*100))").monospacedDigit().frame(width: 28)
+            Slider(value: Binding(
+                get: { session.boxes.indices.contains(index) ? session.boxes[index].rect[keyPath: key] : 0 },
+                set: { newValue in
+                    guard session.boxes.indices.contains(index) else { return }
+                    session.boxes[index].rect[keyPath: key] = newValue
+                }), in: limits,
+                   onEditingChanged: { editing in
+                       if editing { session.beginCoalescedEdit() } else { session.endCoalescedEdit() }
+                   })
+            Text("\(Int((session.boxes.indices.contains(index) ? session.boxes[index].rect[keyPath: key] : 0)*100))")
+                .monospacedDigit().frame(width: 28)
         }
     }
 
@@ -805,8 +831,9 @@ struct ImageWorkspace: View {
             ZStack(alignment: .topLeading) {
                 Image(decorative: preview(image), scale: 1).resizable().frame(width: w, height: h).background(.white)
                 if !session.original {
+                    let labels = RedactionBox.placeholderLabels(for: session.boxes)
                     ForEach(session.boxes.filter { $0.enabled }) { box in
-                        boxOverlay(box, w: w, h: h)
+                        boxOverlay(box, w: w, h: h, labels: labels)
                     }
                     if let draft {
                         Rectangle().stroke(Theme.blue, lineWidth: 2).frame(width: draft.width, height: draft.height)
@@ -814,6 +841,13 @@ struct ImageWorkspace: View {
                     }
                 }
             }.frame(width: w, height: h, alignment: .topLeading).clipped().contentShape(Rectangle())
+            .coordinateSpace(name: "maskCanvas")
+            // Backstops endCoalescedEdit()/dragExclusion for a drag whose onEnded never runs (the
+            // window loses key focus mid-drag, say): @GestureState resets these to nil whenever a
+            // gesture ends OR is cancelled, so this always fires eventually, unlike onEnded alone.
+            // A no-op when the normal onEnded already cleared both.
+            .onChange(of: moveAnchor) { _, anchor in if anchor == nil { session.dragExclusion = nil; session.endCoalescedEdit() } }
+            .onChange(of: resizeAnchor) { _, anchor in if anchor == nil { session.dragExclusion = nil; session.endCoalescedEdit() } }
             .onTapGesture { selected = nil }
             .gesture(DragGesture(minimumDistance: 2).updating($draft) { value, state, _ in
                 state = CGRect(origin: value.startLocation, size: value.translation).standardized
@@ -828,22 +862,77 @@ struct ImageWorkspace: View {
         }
     }
 
-    // Click a mask on the canvas to select it, then drag a corner handle to resize it in place.
-    private func boxOverlay(_ box: RedactionBox, w: CGFloat, h: CGFloat) -> some View {
+    // Click a mask on the canvas to select it, then drag its body to move it or a corner handle to resize it.
+    private func boxOverlay(_ box: RedactionBox, w: CGFloat, h: CGFloat, labels: [String]) -> some View {
         let isSelected = selected == box.id
+        // Placeholder/solid are flat fills we can draw ourselves, so they always track box.rect
+        // exactly instead of waiting on the debounced bitmap preview (which still renders, for
+        // export and for blur/pixelate, but stays fully hidden under this opaque match).
+        let drawsOwnFill = box.enabled && (session.maskStyle == .placeholder || session.maskStyle == .solid)
+        let outline = Rectangle()
+            .stroke(isSelected ? Theme.blue : Color.clear, lineWidth: 2)
+            .contentShape(Rectangle())
+            .onTapGesture { selected = box.id }
         return ZStack {
-            Rectangle()
-                .stroke(isSelected ? Theme.blue : Color.clear, lineWidth: 2)
-                .contentShape(Rectangle())
-                .onTapGesture { selected = box.id }
+            if drawsOwnFill, let index = session.boxes.firstIndex(where: { $0.id == box.id }) {
+                liveMaskFill(index: index, label: labels[index])
+            }
             if isSelected {
+                outline.highPriorityGesture(moveGesture(box, w: w, h: h))
                 ForEach(ResizeCorner.allCases, id: \.self) { corner in
                     resizeHandle(box, corner: corner, w: w, h: h)
                 }
+            } else {
+                outline
             }
         }
         .frame(width: w * box.rect.width, height: h * box.rect.height)
         .offset(x: w * box.rect.minX, y: h * box.rect.minY)
+        .transaction { $0.animation = nil }
+    }
+
+    // Mirrors ImageRedaction.render's placeholder/solid look for this one box.
+    private func liveMaskFill(index: Int, label: String) -> some View {
+        ZStack {
+            session.maskStyle == .placeholder ? MaskColors.color(at: index) : Color.black
+            if session.maskStyle == .placeholder {
+                Text(label)
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.3).padding(4)
+            }
+        }.allowsHitTesting(false)
+    }
+
+    // Drag a selected box's body: it follows the finger, clamped so it stays within the image.
+    // Pinned to the canvas's own coordinate space (fixed for the whole drag), not the box's own
+    // local space (which moves every tick as a direct result of this same gesture) — measuring
+    // against a moving reference compounds small errors into a visible lag/jump under a fast drag.
+    private func moveGesture(_ box: RedactionBox, w: CGFloat, h: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named("maskCanvas"))
+            .updating($moveAnchor) { value, state, _ in
+                if state == nil {
+                    state = MoveAnchor(boxID: box.id, startOrigin: box.rect.origin, startLocation: value.startLocation)
+                }
+            }
+            .onChanged { value in
+                guard let anchor = moveAnchor, anchor.boxID == box.id, w > 0, h > 0,
+                      let i = session.boxes.firstIndex(where: { $0.id == box.id }) else { return }
+                if session.dragExclusion != box.id {
+                    session.dragExclusion = box.id
+                    session.beginCoalescedEdit()
+                }
+                let size = session.boxes[i].rect.size
+                let dx = value.location.x - anchor.startLocation.x
+                let dy = value.location.y - anchor.startLocation.y
+                let x = min(1 - size.width, max(0, anchor.startOrigin.x + dx / w))
+                let y = min(1 - size.height, max(0, anchor.startOrigin.y + dy / h))
+                session.boxes[i].rect.origin = CGPoint(x: x, y: y)
+            }
+            .onEnded { _ in
+                session.dragExclusion = nil
+                session.endCoalescedEdit()
+            }
     }
 
     private func resizeHandle(_ box: RedactionBox, corner: ResizeCorner, w: CGFloat, h: CGFloat) -> some View {
@@ -860,23 +949,35 @@ struct ImageWorkspace: View {
     }
 
     // Drag a corner handle: the opposite corner stays put, this one follows the finger.
+    // Pinned to the canvas's own coordinate space for the same reason as moveGesture above.
     private func resizeGesture(_ box: RedactionBox, corner: ResizeCorner, w: CGFloat, h: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .updating($resizeAnchor) { _, state, _ in
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("maskCanvas"))
+            .updating($resizeAnchor) { value, state, _ in
                 if state == nil {
                     state = ResizeAnchor(boxID: box.id,
                                           anchor: corner.anchorPoint(in: box.rect),
-                                          movingStart: corner.movingPoint(in: box.rect))
+                                          movingStart: corner.movingPoint(in: box.rect),
+                                          startLocation: value.startLocation)
                 }
             }
             .onChanged { value in
                 guard let anchor = resizeAnchor, anchor.boxID == box.id, w > 0, h > 0,
                       let i = session.boxes.firstIndex(where: { $0.id == box.id }) else { return }
-                let movingX = min(1, max(0, anchor.movingStart.x + value.translation.width / w))
-                let movingY = min(1, max(0, anchor.movingStart.y + value.translation.height / h))
+                if session.dragExclusion != box.id {
+                    session.dragExclusion = box.id
+                    session.beginCoalescedEdit()
+                }
+                let dx = value.location.x - anchor.startLocation.x
+                let dy = value.location.y - anchor.startLocation.y
+                let movingX = min(1, max(0, anchor.movingStart.x + dx / w))
+                let movingY = min(1, max(0, anchor.movingStart.y + dy / h))
                 session.boxes[i].rect = CGRect(x: min(anchor.anchor.x, movingX), y: min(anchor.anchor.y, movingY),
                                                 width: max(0.01, abs(anchor.anchor.x - movingX)),
                                                 height: max(0.01, abs(anchor.anchor.y - movingY)))
+            }
+            .onEnded { _ in
+                session.dragExclusion = nil
+                session.endCoalescedEdit()
             }
     }
 }
@@ -924,6 +1025,13 @@ private struct ResizeAnchor: Equatable {
     let boxID: RedactionBox.ID
     let anchor: CGPoint
     let movingStart: CGPoint
+    let startLocation: CGPoint
+}
+
+private struct MoveAnchor: Equatable {
+    let boxID: RedactionBox.ID
+    let startOrigin: CGPoint
+    let startLocation: CGPoint
 }
 
 private struct OCRTimingView: View {

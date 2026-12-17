@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct CustomWordsView: View {
+    var prefs: AppPreferences
     @Binding var custom: String
     @Binding var saveRulesLocally: Bool
     @State private var importing = false
@@ -62,7 +63,12 @@ struct CustomWordsView: View {
                 .buttonStyle(ActionButtonStyle())
                 .disabled(words.isEmpty)
                 Spacer()
-
+                // prefs.* directly: shared with the Text workspace's own Undo/Redo, so an edit
+                // made here and one made by selecting text over there land in the same history.
+                Button("Undo", systemImage: "arrow.uturn.backward") { prefs.undoCustom() }
+                    .buttonStyle(ActionButtonStyle()).keyboardShortcut("z").disabled(!prefs.canUndoCustom)
+                Button("Redo", systemImage: "arrow.uturn.forward") { prefs.redoCustom() }
+                    .buttonStyle(ActionButtonStyle()).keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!prefs.canRedoCustom)
             }
             Text("Import UTF-8 / UTF-16 .txt or .text files, one value per line. Duplicates and blank lines are skipped.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -148,6 +154,7 @@ struct CustomWordsView: View {
                     }
                     imported = CustomWords.merging(text, into: imported)
                 }
+                prefs.pushCustomUndo()
                 custom = CustomWords.merging(imported, into: custom)
             } catch { errorMessage = error.localizedDescription }
         }
@@ -178,12 +185,15 @@ struct CustomWordsView: View {
         var values = CustomWords.values(in: custom)
         if let original, let index = values.firstIndex(of: original) { values[index] = value }
         else { values.append(value) }
+        prefs.pushCustomUndo()
         custom = CustomWords.values(in: values.joined(separator: "\n")).joined(separator: "\n")
         selected.removeAll()
         editing = false
     }
 
     private func remove(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        prefs.pushCustomUndo()
         custom = words.filter { !ids.contains($0.id) }.map(\.value).joined(separator: "\n")
         selected.removeAll()
     }

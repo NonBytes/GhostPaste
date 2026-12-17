@@ -57,17 +57,44 @@ final class ScrollSyncCoordinator: NSObject {
 
 final class MaskingNSTextView: NSTextView {
     var onMaskSelection: ((String) -> Void)?
+    // Lets a toolbar button elsewhere act on "whatever is currently selected", for people who
+    // don't reach for right-click: it's handed this view itself, so it can later call
+    // maskCurrentSelection() on it directly and get the exact same collapse-the-selection
+    // behavior as the context-menu path, instead of reimplementing it against stale state.
+    var onSelectionChange: ((String, MaskingNSTextView) -> Void)?
 
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        // Skip the (substring + trim) cost of selectedValue() on every in-between tick of a drag
+        // selection; only the value once the drag settles is ever used.
+        guard !stillSelecting else { return }
+        onSelectionChange?(selectedValue(), self)
+    }
+
+    // A plain, short menu instead of AppKit's full text-editing menu (Siri, Look Up, Translate,
+    // Search With Google, Share, Font, Spelling, Substitutions, Speech, Services, ...), which
+    // buries the one action this view actually adds among a dozen rarely-used system ones.
     override func menu(for event: NSEvent) -> NSMenu? {
-        let menu = super.menu(for: event) ?? NSMenu()
-        let selected = selectedValue()
-        if !selected.isEmpty, onMaskSelection != nil {
-            let item = NSMenuItem(title: "Add to custom mask", action: #selector(maskSelectedValue), keyEquivalent: "")
+        let menu = NSMenu()
+        let hasSelection = !selectedValue().isEmpty
+        if hasSelection, onMaskSelection != nil {
+            let item = NSMenuItem(title: "Add to custom mask", action: #selector(maskCurrentSelection), keyEquivalent: "")
             item.target = self
             item.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: nil)
-            menu.insertItem(item, at: 0)
-            menu.insertItem(.separator(), at: 1)
+            menu.addItem(item)
+            menu.addItem(.separator())
         }
+        if isEditable, hasSelection {
+            menu.addItem(withTitle: "Cut", action: #selector(cut(_:)), keyEquivalent: "")
+        }
+        if hasSelection {
+            menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "")
+        }
+        if isEditable {
+            menu.addItem(withTitle: "Paste", action: #selector(paste(_:)), keyEquivalent: "")
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Select All", action: #selector(selectAll(_:)), keyEquivalent: "")
         return menu
     }
 
@@ -77,10 +104,14 @@ final class MaskingNSTextView: NSTextView {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    @objc private func maskSelectedValue() {
+    @objc func maskCurrentSelection() {
         let value = selectedValue()
         guard !value.isEmpty else { return }
+        let collapsedAt = selectedRange().location
         onMaskSelection?(value)
+        // The text that follows this point is about to become a mask placeholder, which is
+        // usually shorter than what was selected; collapsing to its start keeps the caret valid.
+        setSelectedRange(NSRange(location: min(collapsedAt, (string as NSString).length), length: 0))
     }
 
     @MainActor static func scrollable(inset: CGFloat) -> (NSScrollView, MaskingNSTextView) {
@@ -131,6 +162,7 @@ struct MaskablePreviewText: NSViewRepresentable {
     var scrollSync: ScrollSyncCoordinator? = nil
     var syncRole: ScrollSyncRole = .right
     let onMaskSelection: (String) -> Void
+    var onSelectionChange: ((String, MaskingNSTextView) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -146,6 +178,7 @@ struct MaskablePreviewText: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         scrollSync?.attach(scroll, role: syncRole)
         guard let textView = scroll.documentView as? MaskingNSTextView else { return }
+        textView.onSelectionChange = onSelectionChange
         textView.onMaskSelection = onMaskSelection
         let key = Coordinator.Key(text: result.text, masked: result.replacements.map(\.isMasked), edited: editedOutput)
         guard context.coordinator.lastKey != key else { return }
@@ -209,6 +242,7 @@ struct HighlightedTextEditor: NSViewRepresentable {
     var scrollSync: ScrollSyncCoordinator? = nil
     var syncRole: ScrollSyncRole = .left
     var onMaskSelection: ((String) -> Void)? = nil
+    var onSelectionChange: ((String, MaskingNSTextView) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -230,6 +264,7 @@ struct HighlightedTextEditor: NSViewRepresentable {
         scrollSync?.attach(scroll, role: syncRole)
         let editor = scroll.documentView as! MaskingNSTextView
         editor.onMaskSelection = onMaskSelection
+        editor.onSelectionChange = onSelectionChange
         if editor.string != text {
             let selections = editor.selectedRanges
             editor.string = text
@@ -241,7 +276,19 @@ struct HighlightedTextEditor: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: HighlightedTextEditor
+        // Re-applying attributes over the whole range on every SwiftUI re-render (most of which
+        // have nothing to do with this editor's text or highlights) was enough to make AppKit
+        // occasionally skip repainting the view until the next scroll. Skipping the no-op case
+        // avoids that, rather than papering over it with a forced redisplay.
+        private var lastHighlightKey: HighlightKey?
         init(parent: HighlightedTextEditor) { self.parent = parent }
+
+        struct HighlightKey: Equatable {
+            let text: String
+            // A combined hash rather than an array of interpolated strings: cheaper to build on
+            // every call, since most calls find nothing changed and do no other work.
+            let signatureHash: Int
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? NSTextView else { return }
@@ -250,7 +297,16 @@ struct HighlightedTextEditor: NSViewRepresentable {
         }
 
         func highlight(_ editor: NSTextView) {
+            var hasher = Hasher()
+            for entry in parent.replacements {
+                hasher.combine(entry.id)
+                hasher.combine(entry.replacement)
+                hasher.combine(entry.isMasked)
+            }
+            let key = HighlightKey(text: editor.string, signatureHash: hasher.finalize())
+            guard key != lastHighlightKey else { return }
             guard !editor.hasMarkedText(), let storage = editor.textStorage else { return }
+            lastHighlightKey = key
             let range = NSRange(location: 0, length: storage.length)
             let base: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedSystemFont(ofSize: parent.fontSize, weight: .regular),

@@ -57,6 +57,26 @@ final class MenuActions {
 @Observable
 final class AppPreferences {
     var custom = ""
+    @ObservationIgnored private var customHistory = UndoRedoStack<String>()
+    var canUndoCustom: Bool { customHistory.canUndo }
+    var canRedoCustom: Bool { customHistory.canRedo }
+
+    // Every place that edits the custom masking-words list (the Manage masking words sheet, or
+    // selecting text in the Text workspace to add it) calls this first, so each edit is one step.
+    func pushCustomUndo() {
+        customHistory.push(custom)
+    }
+
+    func undoCustom() {
+        guard let previous = customHistory.undo(current: custom) else { return }
+        custom = previous
+    }
+
+    func redoCustom() {
+        guard let next = customHistory.redo(current: custom) else { return }
+        custom = next
+    }
+
     var regexRules: [RegexRule] = []
     var automatic = true
     var detectNames = false
@@ -240,6 +260,13 @@ struct ContentView: View {
     @State private var clipboardChange: Int?
     @State private var excluded: Set<String> = []
     @State private var masking = TextMaskSession()
+    // Tracks whichever text editor's selection changed last, so the toolbar's "Add to custom mask"
+    // button works for people who don't reach for the right-click menu. The view itself is kept
+    // too, so the button can call its maskCurrentSelection() and get the same collapse-the-
+    // selection behavior as the context-menu path, rather than mutating prefs.custom directly and
+    // leaving the view's own (now stale) selection highlighted.
+    @State private var hasMaskSelection = false
+    @State private var activeMaskView: MaskingNSTextView?
     private var result: MaskResult { masking.result }
     private var maskInput: TextMaskInput {
         .init(source: source, custom: prefs.custom, automatic: prefs.automatic, excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames)
@@ -346,9 +373,10 @@ struct ContentView: View {
                         .help("Expand and edit text")
                         .accessibilityLabel("Expand and edit text")
                     }.frame(height: 36)
-                    MaskablePreviewText(result: result, editedOutput: editedOutput, scrollSync: scrollSync, syncRole: .right) { selected in
+                    MaskablePreviewText(result: result, editedOutput: editedOutput, scrollSync: scrollSync, syncRole: .right, onMaskSelection: { selected in
+                        prefs.pushCustomUndo()
                         prefs.custom = CustomWords.merging(selected, into: prefs.custom)
-                    }
+                    }, onSelectionChange: { text, view in hasMaskSelection = !text.isEmpty; activeMaskView = view })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -365,6 +393,25 @@ struct ContentView: View {
                         .toggleStyle(ThemeToggleStyle())
                     Toggle("Sync scroll", isOn: $syncTextScroll)
                         .toggleStyle(ThemeToggleStyle())
+                    Spacer()
+                    Button("Add to custom mask", systemImage: "eye.slash") {
+                        // Goes through the view itself (same as the right-click menu item) rather
+                        // than mutating prefs.custom here directly, so its selection highlight is
+                        // also collapsed — otherwise it's left pointing at stale text/offsets once
+                        // the mask shrinks what was selected down to a placeholder.
+                        activeMaskView?.maskCurrentSelection()
+                    }
+                    .buttonStyle(ActionButtonStyle())
+                    .help("Add the selected text in either panel to custom masking words")
+                    .disabled(!hasMaskSelection)
+                    Button("Undo", systemImage: "arrow.uturn.backward") { prefs.undoCustom() }
+                        .buttonStyle(ActionButtonStyle())
+                        .keyboardShortcut("z")
+                        .disabled(!prefs.canUndoCustom)
+                    Button("Redo", systemImage: "arrow.uturn.forward") { prefs.redoCustom() }
+                        .buttonStyle(ActionButtonStyle())
+                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                        .disabled(!prefs.canRedoCustom)
                 }
                 Text("Email • Thai phone • ID • Long numbers • IP • URL / Domain • Token / Password / API key")
                     .font(.caption).foregroundStyle(.secondary)
@@ -513,16 +560,17 @@ struct ContentView: View {
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 620, height: 420)
         window.contentViewController = NSHostingController(rootView:
-            CustomWordsView(custom: $prefs.custom, saveRulesLocally: $prefs.saveRulesLocally).preferredColorScheme(.light))
+            CustomWordsView(prefs: prefs, custom: $prefs.custom, saveRulesLocally: $prefs.saveRulesLocally).preferredColorScheme(.light))
         window.center()
         window.makeKeyAndOrderFront(nil)
         wordsWindow = window
     }
 
     private func editor(_ binding: Binding<String>) -> some View {
-        HighlightedTextEditor(text: binding, replacements: [], fontSize: 13, scrollSync: scrollSync, syncRole: .left) { selected in
+        HighlightedTextEditor(text: binding, replacements: [], fontSize: 13, scrollSync: scrollSync, syncRole: .left, onMaskSelection: { selected in
+            prefs.pushCustomUndo()
             prefs.custom = CustomWords.merging(selected, into: prefs.custom)
-        }
+        }, onSelectionChange: { text, view in hasMaskSelection = !text.isEmpty; activeMaskView = view })
         .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
