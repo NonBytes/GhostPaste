@@ -119,6 +119,8 @@ enum Masker {
             }
             let cont = text[afterNewline..<contEnd]
             guard !cont.isEmpty, looksLikeTokenContinuation(cont) else { break }
+            let isAssignmentPrefix = cont.contains("=") && (!cont.hasSuffix("=") || (contEnd < text.endIndex && text[contEnd] != "\n" && text[contEnd] != "\r"))
+            if isAssignmentPrefix { break }
             var afterSpaces = contEnd
             while afterSpaces < text.endIndex, text[afterSpaces] == " " || text[afterSpaces] == "\t" {
                 afterSpaces = text.index(after: afterSpaces)

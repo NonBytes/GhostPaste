@@ -225,6 +225,23 @@ import Testing
     #expect(result.text == "[DB_NAME_1] [API_KEY_1] DB_SERVER=[DB_SERVER_1] AUTO_LOGIN_[AUTO_LOGIN_PASSWORD_1] [SECRET_1]")
 }
 
+@Test func consecutiveIniLinesWithV2SecretsKeepLineBreaks() {
+    let input = """
+    PASSWORD=v2:dlSqsw+OoiYXX1pyMicNKG7Ye6yGn3aqeCkPAM9dY5o=
+    DB_SERVER=v2:E78dlQqhxIEk1Hyo04TRtdWgBp1MvcP4v263YiHBGuA=
+    USERNAME=v2:H5Ribjjk9jwxfjRZ5QrEDtnjxkNDHFC2fEwciG9rOvg=
+    DB_NAME=v2:Qeh0cuMrqx6clkm5PGZM2udPIXogaVpOw+UsbBKtqQY=
+    """
+    let result = Masker.mask(input, custom: "", smartNaming: true)
+    #expect(result.text.components(separatedBy: "\n").count == 4)
+    #expect(result.text == """
+    [SECRET_1]
+    DB_SERVER=[DB_SERVER_1]
+    USERNAME=[SECRET_2]
+    DB_NAME=[DB_NAME_1]
+    """)
+}
+
 @Test func unmaskReplySegmentsMarkRestoredSpans() {
     let mappings = [UnmaskMapping(placeholder: "[DB_PASS]", original: "hunter2", source: "Text")]
     let res = Masker.unmaskReply("Use [DB_PASS] to connect", using: mappings)
