@@ -44,6 +44,7 @@ struct ImageNotice: Equatable {
     var renderedPreview: CGImage?
     var reservedPlaceholders: [String: String] = [:]
     var customPlaceholders: [String: String] = [:]
+    var smartNaming = false
     @ObservationIgnored var onBeforeReplace: () -> Void = {}
     @ObservationIgnored var onCommitExport: () -> Void = {}
     private var previewGeneration = UUID()
@@ -518,13 +519,15 @@ struct ImageNotice: Equatable {
                 pendingMatch = nil
                 let reserved = reservedPlaceholders
                 let customMap = customPlaceholders
+                let useSmartNaming = smartNaming
                 let found = await Task.detached(priority: .userInitiated) {
                     job.lines.detectedBoxes(
                         custom: job.custom,
                         rules: job.rules,
                         detectNames: job.detectNames,
                         reservedPlaceholders: reserved,
-                        customPlaceholders: customMap
+                        customPlaceholders: customMap,
+                        smartNaming: useSmartNaming
                     )
                 }.value
                 guard job.token == matchGeneration else { continue }

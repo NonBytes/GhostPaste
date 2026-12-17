@@ -349,6 +349,18 @@ import UniformTypeIdentifiers
     #expect(RedactionBox.placeholderLabels(for: boxes) == ["[SECRET_1]", "[SECRET_1]", "[SECRET_1]"])
 }
 
+@Test func imageDetectionRespectsSmartNamingAndValueOnlySecretMasking() {
+    let text = "DB_SERVER=v2:E78dlQqhxIEk1Hyo04TR"
+    let bounds = CGRect(x: 0.05, y: 0.7, width: 0.8, height: 0.05)
+    let line = OCRLine(text: text, bounds: bounds, words: [
+        OCRWord(range: NSRange(location: 0, length: text.utf16.count), bounds: bounds)
+    ])
+    let boxes = [line].detectedBoxes(custom: "", rules: [], smartNaming: true)
+    #expect(boxes.count == 1)
+    #expect(boxes.first?.originalText == "v2:E78dlQqhxIEk1Hyo04TR")
+    #expect(RedactionBox.placeholderLabels(for: boxes) == ["[DB_SERVER_1]"])
+}
+
 @Test func unrelatedDistantLinesAreNotJoined() {
     let a = OCRLine(text: "TOKEN=abc123", bounds: CGRect(x: 0.05, y: 0.9, width: 0.3, height: 0.05),
         words: [OCRWord(range: NSRange(location: 0, length: 12), bounds: CGRect(x: 0.05, y: 0.9, width: 0.3, height: 0.05))])

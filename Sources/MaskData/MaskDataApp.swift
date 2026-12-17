@@ -723,6 +723,10 @@ struct ContentView: View {
             .onChange(of: prefs.detectNames) {
                 session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
             }
+            .onChange(of: prefs.smartPlaceholderNaming) { _, enabled in
+                session.smartNaming = enabled
+                session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+            }
             .onChange(of: prefs.autosaveProjects) { _, enabled in
                 if enabled {
                     scheduleAutosave()
@@ -845,6 +849,7 @@ struct ContentView: View {
     private func handleAppear() {
         RedactLensAppDelegate.attachMainWindowDelegate()
         wireProjects()
+        session.smartNaming = prefs.smartPlaceholderNaming
         session.onBeforeReplace = { commitModeMappings(.image) }
         session.onCommitExport = { commitModeMappings(.image) }
         masking.update(maskInput)

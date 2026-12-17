@@ -52,8 +52,8 @@ struct RedactionBox: Identifiable, Equatable {
             .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
-    static func detected(_ line: String, bounds: CGRect, custom: String, rules: [RegexRule], detectNames: Bool = false) -> Self? {
-        let result = Masker.mask(line, custom: custom, regexRules: rules, detectNames: detectNames)
+    static func detected(_ line: String, bounds: CGRect, custom: String, rules: [RegexRule], detectNames: Bool = false, smartNaming: Bool = false) -> Self? {
+        let result = Masker.mask(line, custom: custom, regexRules: rules, detectNames: detectNames, smartNaming: smartNaming)
         guard !result.replacements.isEmpty else { return nil }
         // Cover the full observation. OCR character offsets can be inaccurate.
         let rect = paddedNormalizedRect(bounds, dx: bounds.height * 0.06, dy: bounds.height * 0.08)
@@ -114,8 +114,8 @@ struct OCRLine: Sendable {
     let bounds: CGRect
     var words: [OCRWord] = []
 
-    func detected(custom: String, rules: [RegexRule], detectNames: Bool = false) -> [RedactionBox] {
-        [self].detectedJoined(separator: "", custom: custom, rules: rules, detectNames: detectNames)
+    func detected(custom: String, rules: [RegexRule], detectNames: Bool = false, smartNaming: Bool = false) -> [RedactionBox] {
+        [self].detectedJoined(separator: "", custom: custom, rules: rules, detectNames: detectNames, smartNaming: smartNaming)
     }
 
     static func areAdjacent(_ first: OCRLine, _ second: OCRLine) -> Bool {
@@ -149,16 +149,17 @@ extension Array where Element == OCRLine {
         rules: [RegexRule],
         detectNames: Bool = false,
         reservedPlaceholders: [String: String] = [:],
-        customPlaceholders: [String: String] = [:]
+        customPlaceholders: [String: String] = [:],
+        smartNaming: Bool = false
     ) -> [RedactionBox] {
         var candidates: [RedactionBox] = []
         for block in adjacentBlocks() {
             for line in block {
-                candidates.append(contentsOf: line.detected(custom: custom, rules: rules, detectNames: detectNames))
+                candidates.append(contentsOf: line.detected(custom: custom, rules: rules, detectNames: detectNames, smartNaming: smartNaming))
             }
             if block.count > 1 {
-                candidates.append(contentsOf: block.detectedJoined(separator: "", custom: custom, rules: rules, detectNames: detectNames))
-                candidates.append(contentsOf: block.detectedJoined(separator: " ", custom: custom, rules: rules, detectNames: detectNames))
+                candidates.append(contentsOf: block.detectedJoined(separator: "", custom: custom, rules: rules, detectNames: detectNames, smartNaming: smartNaming))
+                candidates.append(contentsOf: block.detectedJoined(separator: " ", custom: custom, rules: rules, detectNames: detectNames, smartNaming: smartNaming))
             }
         }
         return RedactionBox.synchronizedLabels(
@@ -181,7 +182,7 @@ extension Array where Element == OCRLine {
         return blocks
     }
 
-    fileprivate func detectedJoined(separator: String, custom: String, rules: [RegexRule], detectNames: Bool) -> [RedactionBox] {
+    fileprivate func detectedJoined(separator: String, custom: String, rules: [RegexRule], detectNames: Bool, smartNaming: Bool = false) -> [RedactionBox] {
         guard !isEmpty else { return [] }
         var combinedText = ""
         var shiftedWords: [(lineIndex: Int, word: OCRWord)] = []
@@ -194,12 +195,12 @@ extension Array where Element == OCRLine {
             }
         }
 
-        let result = Masker.mask(combinedText, custom: custom, regexRules: rules, detectNames: detectNames)
+        let result = Masker.mask(combinedText, custom: custom, regexRules: rules, detectNames: detectNames, smartNaming: smartNaming)
         guard !result.replacements.isEmpty else { return [] }
 
         func lineFallbackBoxes() -> [RedactionBox] {
             if count == 1 {
-                return RedactionBox.detected(combinedText, bounds: self[0].bounds, custom: custom, rules: rules, detectNames: detectNames).map { [$0] } ?? []
+                return RedactionBox.detected(combinedText, bounds: self[0].bounds, custom: custom, rules: rules, detectNames: detectNames, smartNaming: smartNaming).map { [$0] } ?? []
             }
             return []
         }
