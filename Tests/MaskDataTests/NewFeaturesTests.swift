@@ -139,4 +139,43 @@ final class NewFeaturesTests: XCTestCase {
         let reloaded = try XCTUnwrap(PDFDocument(url: exportedPDF))
         XCTAssertEqual(reloaded.pageCount, 2)
     }
+
+    @MainActor
+    func testAppPreferencesMaskClipboardImageMasksAndUndoes() async throws {
+        let size = NSSize(width: 600, height: 140)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 28, weight: .medium),
+            .foregroundColor: NSColor.black
+        ]
+        NSString(string: "Email: alice@example.com").draw(at: NSPoint(x: 40, y: 50), withAttributes: attrs)
+        image.unlockFocus()
+
+        let tiff = try XCTUnwrap(image.tiffRepresentation)
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: tiff))
+        let originalPNG = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setData(originalPNG, forType: .png)
+
+        let prefs = AppPreferences()
+        prefs.automatic = true
+        prefs.custom = ""
+        prefs.regexRules = []
+
+        let count = await prefs.maskClipboardImage(data: originalPNG, type: .png, pasteboard: pb)
+        XCTAssertEqual(count, 1)
+        XCTAssertTrue(prefs.canUndoQuickMask)
+        let maskedPNG = try XCTUnwrap(pb.data(forType: .png))
+        XCTAssertNotEqual(maskedPNG, originalPNG)
+
+        XCTAssertTrue(prefs.undoLastQuickMask(pasteboard: pb))
+        XCTAssertFalse(prefs.canUndoQuickMask)
+        XCTAssertEqual(pb.data(forType: .png), originalPNG)
+    }
 }

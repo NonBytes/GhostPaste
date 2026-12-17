@@ -90,9 +90,15 @@ final class AppPreferences {
             }
         }
     }
+    private enum ClipboardBackup {
+        case text(String)
+        case image(Data, NSPasteboard.PasteboardType)
+    }
+
     var lastQuickMaskCount: Int?
-    private(set) var lastClipboardOriginal: String?
-    var canUndoQuickMask: Bool { lastClipboardOriginal != nil }
+    var isQuickMasking = false
+    private var lastClipboardBackup: ClipboardBackup?
+    var canUndoQuickMask: Bool { lastClipboardBackup != nil && !isQuickMasking }
     var quickMaskHotkey: QuickMaskHotkey {
         didSet {
             UserDefaults.standard.set(quickMaskHotkey.rawValue, forKey: "quickMaskHotkey")
@@ -120,31 +126,83 @@ final class AppPreferences {
 
     @discardableResult
     func maskClipboard(pasteboard: NSPasteboard = .general) -> Int? {
-        guard let input = pasteboard.string(forType: .string), !input.isEmpty else {
+        guard !isQuickMasking else { return nil }
+        if let input = pasteboard.string(forType: .string), !input.isEmpty {
+            lastClipboardBackup = .text(input)
+            let result = Masker.mask(
+                input,
+                custom: custom,
+                automatic: automatic,
+                regexRules: regexRules,
+                detectNames: detectNames
+            )
+            pasteboard.clearContents()
+            pasteboard.setString(result.text, forType: .string)
+            let count = result.counts.values.reduce(0, +)
+            lastQuickMaskCount = count
+            return count
+        }
+        let imageEntry: (Data, NSPasteboard.PasteboardType)? =
+            pasteboard.data(forType: .png).map { ($0, .png) }
+            ?? pasteboard.data(forType: .tiff).map { ($0, .tiff) }
+        if let (data, type) = imageEntry {
+            Task { await maskClipboardImage(data: data, type: type, pasteboard: pasteboard) }
+            return nil
+        }
+        lastQuickMaskCount = nil
+        return nil
+    }
+
+    @discardableResult
+    func maskClipboardImage(data: Data, type: NSPasteboard.PasteboardType, pasteboard: NSPasteboard = .general) async -> Int? {
+        guard !isQuickMasking else { return nil }
+        isQuickMasking = true
+        defer { isQuickMasking = false }
+        let customWords = custom
+        let rules = regexRules
+        let names = detectNames
+        let useAuto = automatic
+        let result: (png: Data, count: Int)? = await Task.detached(priority: .userInitiated) {
+            guard let cgImage = ImageRedaction.decode(data) else { return nil }
+            let boxes: [RedactionBox]
+            if useAuto {
+                guard let detected = try? ImageRedaction.scan(cgImage, custom: customWords, rules: rules, detectNames: names) else { return nil }
+                boxes = detected
+            } else {
+                guard let lines = try? ImageRedaction.recognize(cgImage) else { return nil }
+                boxes = lines.detectedBoxes(custom: customWords, rules: rules, detectNames: names)
+                    .filter { $0.label == "CUSTOM" || $0.label.hasPrefix("REGEX_") || $0.label == "NAME" || $0.label == "ORG" }
+            }
+            guard !boxes.isEmpty,
+                  let png = ImageRedaction.png(cgImage, boxes: boxes, style: .placeholder) else {
+                return (data, 0)
+            }
+            return (png, boxes.count)
+        }.value
+        guard let result else {
             lastQuickMaskCount = nil
             return nil
         }
-        lastClipboardOriginal = input
-        let result = Masker.mask(
-            input,
-            custom: custom,
-            automatic: automatic,
-            regexRules: regexRules,
-            detectNames: detectNames
-        )
-        pasteboard.clearContents()
-        pasteboard.setString(result.text, forType: .string)
-        let count = result.counts.values.reduce(0, +)
-        lastQuickMaskCount = count
-        return count
+        if result.count > 0 {
+            lastClipboardBackup = .image(data, type)
+            pasteboard.clearContents()
+            pasteboard.setData(result.png, forType: .png)
+        }
+        lastQuickMaskCount = result.count
+        return result.count
     }
 
     @discardableResult
     func undoLastQuickMask(pasteboard: NSPasteboard = .general) -> Bool {
-        guard let original = lastClipboardOriginal else { return false }
+        guard let backup = lastClipboardBackup else { return false }
         pasteboard.clearContents()
-        pasteboard.setString(original, forType: .string)
-        lastClipboardOriginal = nil
+        switch backup {
+        case .text(let original):
+            pasteboard.setString(original, forType: .string)
+        case .image(let data, let type):
+            pasteboard.setData(data, forType: type)
+        }
+        lastClipboardBackup = nil
         lastQuickMaskCount = nil
         return true
     }
@@ -262,9 +320,10 @@ struct RedactLensApp: App {
             }
         }
         MenuBarExtra("RedactLens", systemImage: "eye.slash.circle") {
-            Button("Mask Clipboard") {
+            Button(prefs.isQuickMasking ? "Masking Clipboard…" : "Mask Clipboard") {
                 prefs.maskClipboard()
             }
+            .disabled(prefs.isQuickMasking)
             Button("Undo Last Quick Mask") {
                 prefs.undoLastQuickMask()
             }
