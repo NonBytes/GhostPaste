@@ -1232,7 +1232,8 @@ struct ContentView: View {
         HighlightedTextEditor(text: binding, replacements: [], fontSize: 13, scrollSync: scrollSync, syncRole: .left, onMaskSelection: { selected in
             prefs.pushCustomUndo()
             prefs.custom = CustomWords.merging(selected, into: prefs.custom)
-        }, onSelectionChange: { text, view in hasMaskSelection = !text.isEmpty; activeMaskView = view })
+        }, onSelectionChange: { text, view in hasMaskSelection = !text.isEmpty; activeMaskView = view },
+        onBeforePaste: { commitModeMappings(.text) })
         .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
