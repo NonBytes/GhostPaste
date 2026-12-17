@@ -1115,10 +1115,6 @@ struct ContentView: View {
 
     private func copyTextForAI() {
         guard !source.isEmpty, masking.isCurrent(maskInput) else { return }
-        guard confirmReviewAlert(
-            "Have you reviewed the masked text?",
-            "Check that all customer information and secrets are covered before copying the text."
-        ) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
         clipboardChange = NSPasteboard.general.changeCount

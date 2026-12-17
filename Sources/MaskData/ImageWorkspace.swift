@@ -8,16 +8,6 @@ func copyLinesToPasteboard(_ lines: [String]) {
     NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
 }
 
-func confirmReviewAlert(_ title: String, _ message: String) -> Bool {
-    let confirmation = NSAlert()
-    confirmation.messageText = title
-    confirmation.informativeText = message
-    confirmation.alertStyle = .informational
-    confirmation.addButton(withTitle: "Yes")
-    confirmation.addButton(withTitle: "No").keyEquivalent = "\u{1b}"
-    return confirmation.runModal() == .alertFirstButtonReturn
-}
-
 struct ImageNotice: Equatable {
     let text: String
     var isError = false
@@ -612,10 +602,6 @@ struct ImageNotice: Equatable {
 
     func export(copy: Bool) {
         guard canExport else { return }
-        guard confirmReviewAlert(
-            "Have you reviewed the masked image?",
-            "Check that all customer information and secrets are covered before " + (copy ? "copying the image." : "exporting the image.")
-        ) else { return }
         var destination: URL?
         if !copy {
             let panel = NSSavePanel()
@@ -697,17 +683,8 @@ struct ImageNotice: Equatable {
 
     func exportPDF(custom: String, rules: [RegexRule], detectNames: Bool) {
         guard !exporting, !loading else { return }
-        if hasQueue {
-            guard confirmReviewAlert(
-                "Export all \(queue.count) pages as PDF?",
-                "Each page will be scanned locally with your current masking rules and combined into a redacted PDF."
-            ) else { return }
-        } else {
-            guard canExport,
-                  confirmReviewAlert(
-                    "Export redacted PDF?",
-                    "Check the preview before saving. Original text inside masked areas is removed from the PDF."
-                  ) else { return }
+        if !hasQueue {
+            guard canExport else { return }
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
@@ -758,10 +735,6 @@ struct ImageNotice: Equatable {
 
     func exportAll(custom: String, rules: [RegexRule], detectNames: Bool) {
         guard hasQueue, !exporting, !loading else { return }
-        guard confirmReviewAlert(
-            "Export all \(queue.count) images?",
-            "Each image will be scanned locally with your current masking rules and saved as a redacted PNG."
-        ) else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -794,10 +767,6 @@ struct ImageNotice: Equatable {
 
     func copyAll(custom: String, rules: [RegexRule], detectNames: Bool) {
         guard hasQueue, !exporting, !loading else { return }
-        guard confirmReviewAlert(
-            "Copy all \(queue.count) images?",
-            "Each image will be scanned locally with your current masking rules and copied to the clipboard as redacted PNG files."
-        ) else { return }
         cleanupCopiedTempFolder()
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("GhostPaste-CopyAll-\(UUID().uuidString)", isDirectory: true)
