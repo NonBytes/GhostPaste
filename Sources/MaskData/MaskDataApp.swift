@@ -665,6 +665,7 @@ struct ContentView: View {
     @State private var mode: WorkspaceMode = .text
     @State private var session = ImageSession()
     @State private var autosaveTask: Task<Void, Never>?
+    @State private var cachedProjectPNG: (imageID: ObjectIdentifier, data: Data)?
     @State private var scrollSync = ScrollSyncCoordinator()
     @AppStorage("syncTextScroll") private var syncTextScroll = true
 
@@ -1221,7 +1222,22 @@ struct ContentView: View {
     }
 
     private func snapshotProject(id: UUID, name: String) -> GhostPasteProject {
-        GhostPasteProject(
+        let pngData: Data?
+        if let image = session.image {
+            let imageID = ObjectIdentifier(image)
+            if let cached = cachedProjectPNG, cached.imageID == imageID {
+                pngData = cached.data
+            } else if let encoded = ProjectStore.pngData(from: image) {
+                cachedProjectPNG = (imageID, encoded)
+                pngData = encoded
+            } else {
+                pngData = nil
+            }
+        } else {
+            cachedProjectPNG = nil
+            pngData = nil
+        }
+        return GhostPasteProject(
             id: id,
             name: name,
             updatedAt: Date(),
@@ -1231,7 +1247,7 @@ struct ContentView: View {
             regexRules: prefs.regexRules,
             unmaskMappings: combinedWorkspaceMappings(),
             customPlaceholders: customPlaceholders,
-            imagePNGData: session.image.flatMap(ProjectStore.pngData(from:)),
+            imagePNGData: pngData,
             imageBoxes: session.boxes.map(SavedRedactionBox.init),
             maskStyleRaw: session.maskStyle.rawValue
         )

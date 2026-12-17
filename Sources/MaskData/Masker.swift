@@ -125,16 +125,6 @@ enum Masker {
         return range.lowerBound..<end
     }
 
-    private static func countOccurrences(of needle: String, in haystack: String) -> Int {
-        var count = 0
-        var start = haystack.startIndex
-        while let range = haystack.range(of: needle, range: start..<haystack.endIndex) {
-            count += 1
-            start = range.upperBound
-        }
-        return count
-    }
-
     static func placeholderKind(_ label: String) -> String? {
         guard label.hasPrefix("["), label.hasSuffix("]") else { return nil }
         let inner = label.dropFirst().dropLast()
@@ -197,18 +187,29 @@ enum Masker {
         var prefix = "\u{E000}"
         while input.contains(prefix) { prefix += "\u{E000}" }
         var pending: [(sentinel: String, label: String, original: String, kind: String)] = []
+        var sentinelToOriginal: [String: String] = [:]
+        let sentinelPattern = NSRegularExpression.escapedPattern(for: prefix) + "." + NSRegularExpression.escapedPattern(for: prefix)
+        let sentinelRegex = try! NSRegularExpression(pattern: sentinelPattern, options: .dotMatchesLineSeparators)
+        func resolveSentinels(in value: String) -> String {
+            guard value.contains(prefix) else { return value }
+            var resolved = value
+            for match in sentinelRegex.matches(in: resolved, range: NSRange(resolved.startIndex..., in: resolved)).reversed() {
+                guard let range = Range(match.range, in: resolved),
+                      let orig = sentinelToOriginal[String(resolved[range])] else { continue }
+                resolved.replaceSubrange(range, with: orig)
+            }
+            return resolved
+        }
         func placeholder(_ value: String, kind: String) -> String {
             let key = kind + ":" + value
             if let existing = replacements[key] { return existing }
-            var original = value
-            for previous in pending.reversed() {
-                original = original.replacingOccurrences(of: previous.sentinel, with: previous.original)
-            }
+            let original = resolveSentinels(in: value)
             let label = nextPlaceholder(for: kind, original: original, counts: &counts,
                                         reservedPlaceholders: reservedPlaceholders,
                                         customPlaceholders: customPlaceholders)
             let sentinel = prefix + String(UnicodeScalar(0xF0000 + pending.count)!) + prefix
             replacements[key] = sentinel
+            sentinelToOriginal[sentinel] = original
             pending.append((sentinel, label, original, kind))
             return sentinel
         }
@@ -267,29 +268,19 @@ enum Masker {
                 text.replaceSubrange(range, with: placeholder(value, kind: kind))
             }
         }
-        // Only report replacements still present in the final output. A broader rule
-        // can consume an earlier match, such as a custom name inside a URL.
-        var visible: [MaskReplacement] = []
-        var visibleCounts: [String: Int] = [:]
-        for entry in pending {
-            let occurrences = countOccurrences(of: entry.sentinel, in: text)
-            guard occurrences > 0 else { continue }
-            let isMasked = !excluded.contains(entry.kind + ":" + entry.original)
-            visible.append(MaskReplacement(original: entry.original, replacement: entry.label,
-                                           kind: entry.kind, occurrences: occurrences, isMasked: isMasked))
-            if isMasked { visibleCounts[entry.kind, default: 0] += 1 }
-        }
         // Resolve exclusions only after detection so an unmasked URL is not
         // immediately matched again as a domain, IP, or custom value.
         var segments: [MaskTextSegment] = []
         // Resolve in one pass and retain which spans were actually generated.
         // Literal text resembling [IP_1] must not be highlighted as a replacement.
         let entries = Dictionary(uniqueKeysWithValues: pending.map { ($0.sentinel, $0) })
-        let pattern = NSRegularExpression.escapedPattern(for: prefix) + "." + NSRegularExpression.escapedPattern(for: prefix)
-        let regex = try! NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators)
+        var sentinelCounts: [String: Int] = [:]
         var cursor = text.startIndex
-        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            guard let range = Range(match.range, in: text), let entry = entries[String(text[range])] else { continue }
+        for match in sentinelRegex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(match.range, in: text) else { continue }
+            let token = String(text[range])
+            guard let entry = entries[token] else { continue }
+            sentinelCounts[token, default: 0] += 1
             if cursor < range.lowerBound {
                 segments.append(MaskTextSegment(text: String(text[cursor..<range.lowerBound]), replacementID: nil))
             }
@@ -301,6 +292,18 @@ enum Masker {
         }
         if cursor < text.endIndex {
             segments.append(MaskTextSegment(text: String(text[cursor...]), replacementID: nil))
+        }
+        // Only report replacements still present in the final output. A broader rule
+        // can consume an earlier match, such as a custom name inside a URL.
+        var visible: [MaskReplacement] = []
+        var visibleCounts: [String: Int] = [:]
+        for entry in pending {
+            let occurrences = sentinelCounts[entry.sentinel, default: 0]
+            guard occurrences > 0 else { continue }
+            let isMasked = !excluded.contains(entry.kind + ":" + entry.original)
+            visible.append(MaskReplacement(original: entry.original, replacement: entry.label,
+                                           kind: entry.kind, occurrences: occurrences, isMasked: isMasked))
+            if isMasked { visibleCounts[entry.kind, default: 0] += 1 }
         }
         text = segments.map(\.text).joined()
         return MaskResult(text: text, counts: visibleCounts, replacements: visible, segments: segments)
