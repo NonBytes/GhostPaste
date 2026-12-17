@@ -984,19 +984,9 @@ struct ContentView: View {
                         TextField("Line #", text: $jumpLineText)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 90)
-                            .onSubmit {
-                                if let line = Int(jumpLineText.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                                    scrollSync.jumpToLine(line)
-                                }
-                                showJumpToLine = false
-                            }
-                        Button("Go") {
-                            if let line = Int(jumpLineText.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                                scrollSync.jumpToLine(line)
-                            }
-                            showJumpToLine = false
-                        }
-                        .buttonStyle(ActionButtonStyle())
+                            .onSubmit(submitJumpToLine)
+                        Button("Go", action: submitJumpToLine)
+                            .buttonStyle(ActionButtonStyle())
                     }
                     Spacer()
                     Button {
@@ -1761,6 +1751,13 @@ struct ContentView: View {
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func submitJumpToLine() {
+        if let line = Int(jumpLineText.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            scrollSync.jumpToLine(line)
+        }
+        showJumpToLine = false
     }
 
     private func openTextWindow() {
