@@ -138,6 +138,32 @@ final class NewFeaturesTests: XCTestCase {
         XCTAssertTrue(PDFRedaction.exportPDF(from: pngDataList, to: exportedPDF))
         let reloaded = try XCTUnwrap(PDFDocument(url: exportedPDF))
         XCTAssertEqual(reloaded.pageCount, 2)
+
+        let compactPDF = tempDir.appendingPathComponent("compact.pdf")
+        XCTAssertTrue(PDFRedaction.exportPDF(from: pngDataList, scale: 0.5, to: compactPDF))
+        let compactDoc = try XCTUnwrap(PDFDocument(url: compactPDF))
+        XCTAssertEqual(compactDoc.pageCount, 2)
+        let firstBounds = try XCTUnwrap(compactDoc.page(at: 0)?.bounds(for: .mediaBox))
+        XCTAssertEqual(firstBounds.width, 100, accuracy: 1)
+        XCTAssertEqual(firstBounds.height, 60, accuracy: 1)
+    }
+
+    @MainActor
+    func testAppPreferencesEnablingLaunchAtLoginHidesDockIcon() {
+        let prevLaunch = UserDefaults.standard.bool(forKey: "launchAtLogin")
+        let prevHide = UserDefaults.standard.bool(forKey: "hideDockIcon")
+        defer {
+            UserDefaults.standard.set(prevLaunch, forKey: "launchAtLogin")
+            UserDefaults.standard.set(prevHide, forKey: "hideDockIcon")
+        }
+        UserDefaults.standard.set(false, forKey: "launchAtLogin")
+        UserDefaults.standard.set(false, forKey: "hideDockIcon")
+
+        let prefs = AppPreferences()
+        XCTAssertFalse(prefs.hideDockIcon)
+        prefs.launchAtLogin = true
+        XCTAssertTrue(prefs.hideDockIcon)
+        prefs.launchAtLogin = false
     }
 
     @MainActor

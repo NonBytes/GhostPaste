@@ -470,10 +470,20 @@ enum PDFRedaction {
         return pages
     }
 
-    static func exportPDF(from pngDataList: [Data], to destination: URL) -> Bool {
+    static func exportPDF(from pngDataList: [Data], scale: CGFloat = 1.0, to destination: URL) -> Bool {
         let document = PDFDocument()
         for data in pngDataList {
-            guard let image = NSImage(data: data), let page = PDFPage(image: image) else { continue }
+            guard var image = NSImage(data: data) else { continue }
+            if scale > 0, scale < 0.99 {
+                let newSize = NSSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
+                let source = image
+                image = NSImage(size: newSize, flipped: false) { rect in
+                    NSGraphicsContext.current?.imageInterpolation = .high
+                    source.draw(in: rect)
+                    return true
+                }
+            }
+            guard let page = PDFPage(image: image) else { continue }
             document.insert(page, at: document.pageCount)
         }
         guard document.pageCount > 0 else { return false }

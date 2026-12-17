@@ -450,7 +450,7 @@ struct ImageNotice: Equatable {
         }
     }
 
-    private func renderQueuePNGData(custom: String, rules: [RegexRule], detectNames: Bool) async -> [(name: String, data: Data)] {
+    private func renderQueuePNGData(suffix: String = "-redacted", custom: String, rules: [RegexRule], detectNames: Bool) async -> [(name: String, data: Data)] {
         let urls = queue
         let currentIndex = queueIndex
         let currentBoxes = boxes
@@ -458,6 +458,9 @@ struct ImageNotice: Equatable {
         let decode = decode
         let recognize = recognize
         let encode = encode
+        let safeSuffix = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+        let finalSuffix = safeSuffix.isEmpty ? "-redacted" : safeSuffix
         var results: [(String, Data)] = []
         for (index, url) in urls.enumerated() {
             guard let cgImage = await decode(.file(url)) else { continue }
@@ -471,13 +474,13 @@ struct ImageNotice: Equatable {
             }
             guard let data = await encode(cgImage, targetBoxes, style) else { continue }
             let stem = url.deletingPathExtension().lastPathComponent
-            results.append(("\(stem)-redacted.png", data))
+            results.append(("\(stem)\(finalSuffix).png", data))
         }
         return results
     }
 
-    private func renderQueuePNGs(to folder: URL, custom: String, rules: [RegexRule], detectNames: Bool) async -> [URL] {
-        let rendered = await renderQueuePNGData(custom: custom, rules: rules, detectNames: detectNames)
+    private func renderQueuePNGs(to folder: URL, suffix: String = "-redacted", custom: String, rules: [RegexRule], detectNames: Bool) async -> [URL] {
+        let rendered = await renderQueuePNGData(suffix: suffix, custom: custom, rules: rules, detectNames: detectNames)
         var written: [URL] = []
         for (name, data) in rendered {
             let dest = folder.appendingPathComponent(name)
@@ -505,7 +508,11 @@ struct ImageNotice: Equatable {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "redacted.pdf"
+        let scalePopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 170, height: 26), pullsDown: false)
+        scalePopup.addItems(withTitles: ["Original (100%)", "Balanced (75%)", "Compact (50%)"])
+        panel.accessoryView = exportAccessory("PDF resolution:", control: scalePopup)
         guard panel.runModal() == .OK, let destination = panel.url else { return }
+        let selectedScale: CGFloat = [1.0, 0.75, 0.5][max(0, min(2, scalePopup.indexOfSelectedItem))]
         exporting = true
         notice = nil
         if hasQueue {
@@ -514,7 +521,7 @@ struct ImageNotice: Equatable {
                 defer { exporting = false }
                 let rendered = await renderQueuePNGData(custom: custom, rules: rules, detectNames: detectNames)
                 let saved = await Task.detached(priority: .userInitiated) {
-                    PDFRedaction.exportPDF(from: rendered.map(\.data), to: destination)
+                    PDFRedaction.exportPDF(from: rendered.map(\.data), scale: selectedScale, to: destination)
                 }.value
                 notice = ImageNotice(
                     text: saved ? "Exported \(rendered.count)-page PDF (\(total) total)." : "Could not export PDF.",
@@ -532,7 +539,7 @@ struct ImageNotice: Equatable {
                     return
                 }
                 let saved = await Task.detached(priority: .userInitiated) {
-                    PDFRedaction.exportPDF(from: [png], to: destination)
+                    PDFRedaction.exportPDF(from: [png], scale: selectedScale, to: destination)
                 }.value
                 notice = ImageNotice(text: saved ? "PDF saved." : "Could not save PDF.", isError: !saved)
             }
@@ -552,15 +559,28 @@ struct ImageNotice: Equatable {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
+        let suffixField = NSTextField(string: "-redacted")
+        suffixField.frame = NSRect(x: 0, y: 0, width: 150, height: 22)
+        suffixField.placeholderString = "-redacted"
+        panel.accessoryView = exportAccessory("Filename suffix:", control: suffixField)
         guard panel.runModal() == .OK, let folder = panel.url else { return }
+        let suffix = suffixField.stringValue
         let total = queue.count
         exporting = true
         notice = nil
         Task {
             defer { exporting = false }
-            let written = await renderQueuePNGs(to: folder, custom: custom, rules: rules, detectNames: detectNames)
+            let written = await renderQueuePNGs(to: folder, suffix: suffix, custom: custom, rules: rules, detectNames: detectNames)
             notice = ImageNotice(text: "Exported \(written.count) of \(total) PNGs.", isError: written.count < total)
         }
+    }
+
+    private func exportAccessory(_ title: String, control: NSView) -> NSStackView {
+        let accessory = NSStackView(views: [NSTextField(labelWithString: title), control])
+        accessory.orientation = .horizontal
+        accessory.spacing = 8
+        accessory.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        return accessory
     }
 
     func copyAll(custom: String, rules: [RegexRule], detectNames: Bool) {

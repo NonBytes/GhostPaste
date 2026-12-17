@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ServiceManagement
 
 enum Theme {
     static let sidebarWidth: CGFloat = 340
@@ -105,12 +106,31 @@ final class AppPreferences {
             applyQuickMaskHotkey()
         }
     }
+    var launchAtLogin: Bool {
+        didSet {
+            UserDefaults.standard.set(launchAtLogin, forKey: "launchAtLogin")
+            if launchAtLogin {
+                try? SMAppService.mainApp.register()
+                if !hideDockIcon { hideDockIcon = true }
+            } else {
+                try? SMAppService.mainApp.unregister()
+            }
+        }
+    }
+    var hideDockIcon: Bool {
+        didSet {
+            UserDefaults.standard.set(hideDockIcon, forKey: "hideDockIcon")
+            applyDockPolicy()
+        }
+    }
 
     init() {
         let save = UserDefaults.standard.bool(forKey: "saveRulesLocally")
         self.saveRulesLocally = save
         let savedHotkey = UserDefaults.standard.string(forKey: "quickMaskHotkey").flatMap(QuickMaskHotkey.init(rawValue:))
         self.quickMaskHotkey = savedHotkey ?? .ctrlOptionM
+        self.launchAtLogin = UserDefaults.standard.bool(forKey: "launchAtLogin")
+        self.hideDockIcon = UserDefaults.standard.bool(forKey: "hideDockIcon")
         if save {
             let loaded = RulesStore.load()
             self.custom = loaded.custom
@@ -118,14 +138,18 @@ final class AppPreferences {
         }
     }
 
+    func applyDockPolicy() {
+        NSApplication.shared.setActivationPolicy(hideDockIcon ? .accessory : .regular)
+    }
+
     func applyQuickMaskHotkey() {
         GlobalHotKeyManager.shared.register(quickMaskHotkey) { [weak self] in
-            self?.maskClipboard()
+            self?.maskClipboard(showHUD: true)
         }
     }
 
     @discardableResult
-    func maskClipboard(pasteboard: NSPasteboard = .general) -> Int? {
+    func maskClipboard(pasteboard: NSPasteboard = .general, showHUD: Bool = false) -> Int? {
         guard !isQuickMasking else { return nil }
         if let input = pasteboard.string(forType: .string), !input.isEmpty {
             lastClipboardBackup = .text(input)
@@ -140,21 +164,27 @@ final class AppPreferences {
             pasteboard.setString(result.text, forType: .string)
             let count = result.counts.values.reduce(0, +)
             lastQuickMaskCount = count
+            if showHUD {
+                QuickMaskHUD.shared.show(count > 0 ? "Masked \(count) value\(count == 1 ? "" : "s")" : "No sensitive data found")
+            }
             return count
         }
         let imageEntry: (Data, NSPasteboard.PasteboardType)? =
             pasteboard.data(forType: .png).map { ($0, .png) }
             ?? pasteboard.data(forType: .tiff).map { ($0, .tiff) }
         if let (data, type) = imageEntry {
-            Task { await maskClipboardImage(data: data, type: type, pasteboard: pasteboard) }
+            Task { await maskClipboardImage(data: data, type: type, pasteboard: pasteboard, showHUD: showHUD) }
             return nil
         }
         lastQuickMaskCount = nil
+        if showHUD {
+            QuickMaskHUD.shared.show("Clipboard is empty", isWarning: true)
+        }
         return nil
     }
 
     @discardableResult
-    func maskClipboardImage(data: Data, type: NSPasteboard.PasteboardType, pasteboard: NSPasteboard = .general) async -> Int? {
+    func maskClipboardImage(data: Data, type: NSPasteboard.PasteboardType, pasteboard: NSPasteboard = .general, showHUD: Bool = false) async -> Int? {
         guard !isQuickMasking else { return nil }
         isQuickMasking = true
         defer { isQuickMasking = false }
@@ -186,6 +216,9 @@ final class AppPreferences {
             pasteboard.setData(png, forType: .png)
         }
         lastQuickMaskCount = result.count
+        if showHUD {
+            QuickMaskHUD.shared.show(result.count > 0 ? "Masked \(result.count) area\(result.count == 1 ? "" : "s")" : "No sensitive data found")
+        }
         return result.count
     }
 
@@ -318,11 +351,13 @@ struct RedactLensApp: App {
         }
         MenuBarExtra("RedactLens", systemImage: "eye.slash.circle") {
             Button(prefs.isQuickMasking ? "Masking Clipboard…" : "Mask Clipboard") {
-                prefs.maskClipboard()
+                prefs.maskClipboard(showHUD: true)
             }
             .disabled(prefs.isQuickMasking)
             Button("Undo Last Quick Mask") {
-                prefs.undoLastQuickMask()
+                if prefs.undoLastQuickMask() {
+                    QuickMaskHUD.shared.show("Restored previous clipboard")
+                }
             }
             .disabled(!prefs.canUndoQuickMask)
             Menu("Global Hotkey (\(prefs.quickMaskHotkey.title))") {
@@ -341,6 +376,9 @@ struct RedactLensApp: App {
             if let count = prefs.lastQuickMaskCount {
                 Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
             }
+            Divider()
+            Toggle("Launch at Login", isOn: $prefs.launchAtLogin)
+            Toggle("Hide Dock Icon", isOn: $prefs.hideDockIcon)
             Divider()
             Button("Show RedactLens") {
                 NSApplication.shared.activate(ignoringOtherApps: true)
@@ -373,6 +411,7 @@ struct AppRootView: View {
             }
         }
         .task {
+            prefs.applyDockPolicy()
             prefs.applyQuickMaskHotkey()
             await OCRService.shared.prepare()
             withAnimation(.easeOut(duration: 0.25)) { ready = true }
