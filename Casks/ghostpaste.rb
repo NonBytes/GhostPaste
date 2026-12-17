@@ -1,6 +1,6 @@
 cask "ghostpaste" do
-  version "1.0.4"
-  sha256 "7eac290374c543c5422898dcdab82a8d63714a58248b6fe70825aacd768e1c8f"
+  version "1.1.0"
+  sha256 "70051e57328828912467e1be1179332a7dd84a081b3c937d421185cf3b2750ed"
 
   url "https://github.com/NonBytes/GhostPaste/releases/download/v#{version}/GhostPaste-#{version}-macos-arm64.zip"
   name "GhostPaste"
