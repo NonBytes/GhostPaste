@@ -22,7 +22,7 @@ Offline macOS SwiftUI app to mask customer data and secrets in text, screenshots
 
 ## Download
 
-Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://github.com/NonBytes/RedactLens/releases), unzip, and move `GhostPaste.app` to Applications.
+Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://github.com/NonBytes/GhostPaste/releases), unzip, and move `GhostPaste.app` to Applications.
 
 > Prebuilt releases are ad-hoc signed (not notarized); approve once in **System Settings → Privacy & Security** if Gatekeeper prompts.
 

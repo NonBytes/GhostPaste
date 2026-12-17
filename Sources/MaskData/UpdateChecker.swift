@@ -9,8 +9,8 @@ struct AppUpdateInfo: Equatable, Sendable {
 }
 
 @MainActor @Observable final class UpdateChecker {
-    static let latestReleaseAPI = URL(string: "https://api.github.com/repos/NonBytes/RedactLens/releases/latest")!
-    static let releasesPageURL = URL(string: "https://github.com/NonBytes/RedactLens/releases/latest")!
+    static let latestReleaseAPI = URL(string: "https://api.github.com/repos/NonBytes/GhostPaste/releases/latest")!
+    static let releasesPageURL = URL(string: "https://github.com/NonBytes/GhostPaste/releases/latest")!
 
     private(set) var availableUpdate: AppUpdateInfo?
     private(set) var checking = false

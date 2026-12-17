@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 — 2026-12-17
+
+- Rebrand the app and repository from RedactLens to **GhostPaste** (`NonBytes/GhostPaste`) with a stealth indigo theme (`#574AF0` → `#1C174F`).
+- Design a new fierce hooded phantom app icon (`Assets/GhostPaste.png`) and update README preview screenshots.
+- Point in-app **UpdateChecker**, About dialog credits, and download links to `NonBytes/GhostPaste`.
+
 ## 0.6.1 — 2026-12-17
 
 - Add a dedicated **Settings** window (`⌘,` / gear icon / Menu Bar → **Settings…**) with grouped sections for **Menu Bar & Quick Mask**, **Detection & Rules**, and **Export Defaults**.

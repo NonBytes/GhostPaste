@@ -372,9 +372,9 @@ struct RedactLensApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About GhostPaste") {
-                    let credits = NSMutableAttributedString(string: "GitHub · NonBytes/RedactLens")
+                    let credits = NSMutableAttributedString(string: "GitHub · NonBytes/GhostPaste")
                     credits.addAttributes([
-                        .link: URL(string: "https://github.com/NonBytes/RedactLens")!,
+                        .link: URL(string: "https://github.com/NonBytes/GhostPaste")!,
                         .font: NSFont.systemFont(ofSize: 12)
                     ], range: NSRange(location: 0, length: credits.length))
                     NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
