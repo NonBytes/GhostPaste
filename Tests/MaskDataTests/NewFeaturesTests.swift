@@ -355,4 +355,68 @@ final class NewFeaturesTests: XCTestCase {
         let cleaned = try RulesStore.importUnmaskMappings(from: rawJSON)
         XCTAssertEqual(cleaned, [UnmaskMapping(placeholder: "[EMAIL_1]", original: "a@example.com", source: "Imported")])
     }
+
+    func testProjectStoreSaveListLoadAndDeleteRoundTrips() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhostPaste-ProjectTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let sampleBox = SavedRedactionBox(box: RedactionBox(
+            label: "IP",
+            rect: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.1),
+            enabled: true,
+            originalText: "10.0.0.1",
+            resolvedLabel: "[IP_1]"
+        ))
+        let project = GhostPasteProject(
+            name: "Ticket 4821",
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            textSource: "Contact alice@example.com",
+            excludedIDs: ["EMAIL:alice@example.com"],
+            customWords: "InternalCodename",
+            regexRules: [RegexRule(name: "UUID", pattern: #"[0-9a-f]{8}"#)],
+            unmaskMappings: [UnmaskMapping(placeholder: "[IP_1]", original: "10.0.0.1", source: "Image")],
+            imagePNGData: Data([0x89, 0x50, 0x4E, 0x47]),
+            imageBoxes: [sampleBox],
+            maskStyleRaw: MaskStyle.solid.rawValue
+        )
+
+        try ProjectStore.save(project, in: dir)
+        let listed = ProjectStore.list(in: dir)
+        XCTAssertEqual(listed.count, 1)
+        XCTAssertEqual(listed[0].id, project.id)
+        XCTAssertEqual(listed[0].name, "Ticket 4821")
+        XCTAssertEqual(listed[0].mappingCount, 1)
+        XCTAssertTrue(listed[0].hasImage)
+
+        let loaded = try ProjectStore.load(id: project.id, in: dir)
+        XCTAssertEqual(loaded, project)
+
+        let exported = try ProjectStore.exportData(project)
+        let imported = try ProjectStore.importProject(from: exported)
+        XCTAssertEqual(imported, project)
+
+        ProjectStore.delete(id: project.id, in: dir)
+        XCTAssertTrue(ProjectStore.list(in: dir).isEmpty)
+    }
+
+    @MainActor
+    func testImageSessionRestoreRestoresImageBoxesAndStyle() throws {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 80, pixelsHigh: 40,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        let cgImage = try XCTUnwrap(rep.cgImage)
+        let png = try XCTUnwrap(ProjectStore.pngData(from: cgImage))
+
+        let session = ImageSession()
+        let box = RedactionBox(label: "IP", rect: CGRect(x: 0.1, y: 0.1, width: 0.4, height: 0.3), originalText: "10.0.0.1", resolvedLabel: "[IP_3]")
+        session.restore(imageData: png, boxes: [box], style: .blur)
+
+        XCTAssertNotNil(session.image)
+        XCTAssertEqual(session.maskStyle, .blur)
+        XCTAssertEqual(session.boxes.count, 1)
+        XCTAssertEqual(session.boxes[0].resolvedLabel, "[IP_3]")
+    }
 }

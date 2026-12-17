@@ -198,6 +198,17 @@ struct ImageNotice: Equatable {
         copiedChange = nil
     }
 
+    func restore(imageData: Data?, boxes savedBoxes: [RedactionBox], style restoredStyle: MaskStyle) {
+        clear()
+        maskStyle = restoredStyle
+        guard let imageData, let decoded = ImageRedaction.decode(imageData) else { return }
+        image = decoded
+        restoring = true
+        boxes = savedBoxes
+        restoring = false
+        refreshPreview()
+    }
+
     func load(_ data: Data?, custom: String, rules: [RegexRule], detectNames: Bool = false) {
         queue = []
         queueIndex = 0
