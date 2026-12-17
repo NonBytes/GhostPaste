@@ -337,3 +337,9 @@ import Testing
     )
     #expect(parsed == ["[CUSTOM_1]": "CUSTOMER_NAME"])
 }
+
+@Test func detectNamesMasksThaiHospitalAndCompanyNames() {
+    let input = "HOSPITAL_NAME=โรงพยาบาลบ้านโป่ง\nCOMPANY=บริษัท ตัวอย่าง จำกัด"
+    let result = Masker.mask(input, custom: "", detectNames: true)
+    #expect(result.text == "HOSPITAL_NAME=[ORG_2]\nCOMPANY=[ORG_1]")
+}

@@ -90,6 +90,10 @@ enum Masker {
         (try? NSRegularExpression(pattern: pattern)).map { (kind, $0) }
     }
 
+    private static let thaiOrgRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"(?:บริษัท\s+[^\r\n,;="']+?\s+จำกัด(?:\s*\(มหาชน\))?|(?:โรงพยาบาล|คลินิก|บริษัท|ห้างหุ้นส่วน(?:จำกัด)?|โรงเรียน|มหาวิทยาลัย|วิทยาลัย|สถาบัน|มูลนิธิ|สมาคม|ธนาคาร|สำนักงาน)[^\s\r\n,;="']+)"#
+    )
+
     private static func isTokenChar(_ ch: Character) -> Bool {
         ch.isASCII && (ch.isLetter || ch.isNumber || "._~+/=-".contains(ch))
     }
@@ -302,6 +306,15 @@ enum Masker {
             }
         }
         if detectNames && !text.isEmpty {
+            if let thaiOrgRegex {
+                for match in thaiOrgRegex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+                    guard match.range.length > 0, let range = Range(match.range, in: text) else { continue }
+                    let value = String(text[range])
+                    guard !value.contains(prefix) else { continue }
+                    let replacement = placeholder(value, kind: "ORG", at: range.lowerBound)
+                    text.replaceSubrange(range, with: replacement)
+                }
+            }
             let tagger = NLTagger(tagSchemes: [.nameType])
             tagger.string = text
             let options: NLTagger.Options = [.omitWhitespace, .omitPunctuation, .joinNames]
