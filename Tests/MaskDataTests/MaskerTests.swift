@@ -220,9 +220,9 @@ import Testing
 }
 
 @Test func smartPlaceholderNamingUsesCompoundKeysAndKeepsGenericSecret() {
-    let input = "DB_NAME=prod_db API_KEY=sk_live_1234567890abcdef token=abcdef1234567890"
+    let input = "DB_NAME=prod_db API_KEY=sk_live_1234567890abcdef DB_SERVER=v2:abc12345 AUTO_LOGIN_PASSWORD=secret token=abcdef1234567890"
     let result = Masker.mask(input, custom: "", regexRules: RegexRule.presets, smartNaming: true)
-    #expect(result.text == "[DB_NAME_1] [API_KEY_1] [SECRET_1]")
+    #expect(result.text == "[DB_NAME_1] [API_KEY_1] DB_SERVER=[DB_SERVER_1] AUTO_LOGIN_[AUTO_LOGIN_PASSWORD_1] [SECRET_1]")
 }
 
 @Test func unmaskReplySegmentsMarkRestoredSpans() {

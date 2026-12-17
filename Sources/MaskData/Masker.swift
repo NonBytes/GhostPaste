@@ -181,18 +181,46 @@ enum Masker {
         return "[\(kind)_\(next)]"
     }
 
-    static func smartPlaceholderKind(for kind: String, original: String) -> String {
+    static func smartPlaceholderKind(
+        for kind: String,
+        original: String,
+        in fullText: String? = nil,
+        matchStart: String.Index? = nil
+    ) -> String {
         guard kind == "SECRET" || kind == "REGEX_CONFIG_ENV" else { return kind }
-        guard let sep = original.firstIndex(where: { $0 == "=" || $0 == ":" }) else { return kind }
-        let rawKey = original[..<sep].trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-            .uppercased()
-        guard rawKey.contains("_"),
-              rawKey.count >= 3,
-              rawKey.allSatisfy({ ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "_" }) else {
-            return kind
+        if let sep = original.firstIndex(where: { $0 == "=" || $0 == ":" }) {
+            let rawKey = original[..<sep].trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                .uppercased()
+            if rawKey.contains("_"),
+               rawKey.count >= 3,
+               rawKey.allSatisfy({ ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "_" }) {
+                return String(rawKey.prefix(32))
+            }
+            if let fullText, let matchStart, matchStart > fullText.startIndex {
+                let lineStart = fullText[..<matchStart].lastIndex(of: "\n").map { fullText.index(after: $0) } ?? fullText.startIndex
+                let prefixSlice = fullText[lineStart..<matchStart]
+                if prefixSlice.last == "_" {
+                    let prefixIdent = String(prefixSlice.reversed().prefix { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "_" }.reversed()).uppercased()
+                    let combined = prefixIdent + rawKey
+                    if combined.contains("_"), combined.count >= 3 {
+                        return String(combined.prefix(32))
+                    }
+                }
+            }
         }
-        return String(rawKey.prefix(24))
+        if kind == "SECRET", let fullText, let matchStart, matchStart > fullText.startIndex {
+            let lineStart = fullText[..<matchStart].lastIndex(of: "\n").map { fullText.index(after: $0) } ?? fullText.startIndex
+            let trimmedPrefix = fullText[lineStart..<matchStart].trimmingCharacters(in: .whitespaces)
+            if trimmedPrefix.hasSuffix("=") || trimmedPrefix.hasSuffix(":") {
+                let beforeSep = trimmedPrefix.dropLast().trimmingCharacters(in: .whitespaces)
+                let ident = String(beforeSep.reversed().prefix { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "_" }.reversed()).uppercased()
+                if ident.contains("_"), ident.count >= 3 {
+                    return String(ident.prefix(32))
+                }
+            }
+        }
+        return kind
     }
 
     static func mask(_ input: String, custom: String, automatic: Bool = true,
@@ -221,12 +249,12 @@ enum Masker {
             }
             return resolved
         }
-        func placeholder(_ value: String, kind: String) -> String {
-            let effectiveKind = smartNaming ? smartPlaceholderKind(for: kind, original: value) : kind
+        func placeholder(_ value: String, kind: String, at matchStart: String.Index? = nil) -> String {
+            let effectiveKind = smartNaming ? smartPlaceholderKind(for: kind, original: value, in: text, matchStart: matchStart) : kind
             let key = effectiveKind + ":" + value
             if let existing = replacements[key] { return existing }
             let original = resolveSentinels(in: value)
-            let resolvedKind = smartNaming ? smartPlaceholderKind(for: kind, original: original) : kind
+            let resolvedKind = smartNaming ? smartPlaceholderKind(for: kind, original: original, in: text, matchStart: matchStart) : kind
             let label = nextPlaceholder(for: resolvedKind, original: original, counts: &counts,
                                         reservedPlaceholders: reservedPlaceholders,
                                         customPlaceholders: customPlaceholders)
@@ -243,7 +271,8 @@ enum Masker {
             for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
                 guard match.range.length > 0, let range = Range(match.range, in: text) else { continue }
                 let value = String(text[range])
-                text.replaceSubrange(range, with: placeholder(value, kind: rule.kind))
+                let replacement = placeholder(value, kind: rule.kind, at: range.lowerBound)
+                text.replaceSubrange(range, with: replacement)
             }
         }
         let lines: [String] = custom.components(separatedBy: CharacterSet.newlines)
@@ -262,7 +291,8 @@ enum Masker {
                     guard let range = Range(match.range, in: text) else { continue }
                     let extended = extendedWrappedRange(range, in: text, kind: kind)
                     let value = String(text[extended])
-                    text.replaceSubrange(extended, with: placeholder(value, kind: kind))
+                    let replacement = placeholder(value, kind: kind, at: extended.lowerBound)
+                    text.replaceSubrange(extended, with: replacement)
                 }
             }
         }
