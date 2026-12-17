@@ -706,11 +706,9 @@ struct ContentView: View {
         .onAppear(perform: handleAppear)
         .onReceive(NotificationCenter.default.publisher(for: .redactLensOpenFiles)) { _ in
             let files = RedactLensAppDelegate.consumePendingURLs()
-            guard !files.isEmpty else { return }
-            mode = .image
-            session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
-            session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
-            NSApplication.shared.activate(ignoringOtherApps: true)
+            if handleIncomingURLs(files) {
+                NSApplication.shared.activate(ignoringOtherApps: true)
+            }
         }
         .onOpenURL { url in
             guard url.isFileURL else { return }
@@ -720,25 +718,14 @@ struct ContentView: View {
                 Task { @MainActor in
                     await Task.yield()
                     let files = RedactLensAppDelegate.consumePendingURLs()
-                    guard !files.isEmpty else { return }
-                    mode = .image
-                    session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
-                    session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
-                    NSApplication.shared.activate(ignoringOtherApps: true)
+                    if handleIncomingURLs(files) {
+                        NSApplication.shared.activate(ignoringOtherApps: true)
+                    }
                 }
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            let files = urls.filter(\.isFileURL)
-            if let projectURL = files.first(where: { $0.pathExtension == "ghostpaste" }) {
-                openProjectFile(at: projectURL)
-                return true
-            }
-            guard !files.isEmpty else { return false }
-            mode = .image
-            session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
-            session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
-            return true
+            handleIncomingURLs(urls.filter(\.isFileURL))
         }
     }
 
@@ -800,14 +787,20 @@ struct ContentView: View {
         session.onCommitExport = { commitModeMappings(.image) }
         masking.update(maskInput)
         scrollSync.isEnabled = syncTextScroll
-        let files = RedactLensAppDelegate.consumePendingURLs()
-        if let projectURL = files.first(where: { $0.pathExtension == "ghostpaste" }) {
+        _ = handleIncomingURLs(RedactLensAppDelegate.consumePendingURLs())
+    }
+
+    @discardableResult
+    private func handleIncomingURLs(_ urls: [URL]) -> Bool {
+        if let projectURL = urls.first(where: { $0.pathExtension == "ghostpaste" }) {
             openProjectFile(at: projectURL)
-        } else if !files.isEmpty {
-            mode = .image
-            session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
-            session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+            return true
         }
+        guard !urls.isEmpty else { return false }
+        mode = .image
+        session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
+        session.loadFiles(urls, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+        return true
     }
 
     private func markProjectDirty() {

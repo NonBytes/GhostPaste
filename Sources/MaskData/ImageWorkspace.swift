@@ -464,10 +464,14 @@ struct ImageNotice: Equatable {
                 }
                 copiedChange = pasteboard.changeCount
                 notice = ImageNotice(text: "Redacted PNG copied.")
+                onCommitExport()
             } else if let destination {
                 do {
                     try await ImageIOService.shared.write(data, to: destination)
-                    if snapshot.revision == exportRevision { notice = ImageNotice(text: "PNG saved.") }
+                    if snapshot.revision == exportRevision {
+                        notice = ImageNotice(text: "PNG saved.")
+                        onCommitExport()
+                    }
                 } catch {
                     if snapshot.revision == exportRevision { notice = ImageNotice(text: "Could not save PNG.", isError: true) }
                 }
