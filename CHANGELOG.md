@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.5 — 2026-12-17
+
+- Click a mask directly on the image canvas to select it, with four draggable corner handles to resize it in place (OCR-detected and manually drawn areas alike).
+- Match the Image mask-style picker, Mask/Unmask all buttons, and word/regex editor dialogs to the app's standard button styling; keep the Text and Image sidebars the same width so headers stop wrapping.
+
 ## 0.5.4 — 2026-12-16
 
 - Add one-click **Add preset** menu in **Regex Rules** (`CONFIG_ENV`, `CREDIT_CARD`, `UUID`, `BANK_ACCT`), plus full-row selection and **Delete selected** / `Delete` key support.
