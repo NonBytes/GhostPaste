@@ -59,27 +59,13 @@ struct RedactionBox: Identifiable, Equatable {
     static func placeholderLabels(for boxes: [RedactionBox], reservedPlaceholders: [String: String] = [:], ignoreResolved: Bool = false) -> [String] {
         var counts: [String: Int] = [:]
         var seen: [String: String] = [:]
-        let reservedKeys = Set(reservedPlaceholders.keys)
         return boxes.map { box in
             if !ignoreResolved, reservedPlaceholders.isEmpty, let resolved = box.resolvedLabel {
                 return resolved
             }
             if let key = box.groupKey, let existing = seen[key] { return existing }
             let kind = box.label.replacingOccurrences(of: " · ", with: "_")
-            let label: String
-            if !box.originalText.isEmpty,
-               let matched = reservedPlaceholders.first(where: {
-                   $0.value == box.originalText && Masker.placeholderKind($0.key) == kind
-               }) {
-                label = matched.key
-            } else {
-                var next = counts[kind, default: 0] + 1
-                while reservedKeys.contains("[\(kind)_\(next)]") {
-                    next += 1
-                }
-                counts[kind] = next
-                label = "[\(kind)_\(next)]"
-            }
+            let label = Masker.nextPlaceholder(for: kind, original: box.originalText, counts: &counts, reservedPlaceholders: reservedPlaceholders)
             if let key = box.groupKey { seen[key] = label }
             return label
         }

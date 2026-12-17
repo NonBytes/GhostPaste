@@ -14,23 +14,18 @@ struct UnmaskReplyView: View {
         return resolved.isEmpty ? prefs.lastUnmaskMappings : resolved
     }
 
-    private var result: UnmaskReplyResult {
-        Masker.unmaskReply(replyInput, using: activeMappings)
-    }
-
-    private var restoredSet: Set<String> {
-        Set(result.restoredPlaceholders)
-    }
-
     var body: some View {
-        HStack(alignment: .top, spacing: 20) {
+        let currentMappings = activeMappings
+        let currentResult = Masker.unmaskReply(replyInput, using: currentMappings)
+        let restoredSet = Set(currentResult.restoredPlaceholders)
+        return HStack(alignment: .top, spacing: 20) {
             VStack(alignment: .leading, spacing: 20) {
                 WorkspaceHeader(mode: $mode)
                 WorkspaceSummaryBar(
                     originalTitle: "Active mappings",
-                    originalValue: "\(activeMappings.count) placeholder\(activeMappings.count == 1 ? "" : "s")",
+                    originalValue: "\(currentMappings.count) placeholder\(currentMappings.count == 1 ? "" : "s")",
                     maskedTitle: "Matched in reply",
-                    maskedValue: "\(result.restoredCount) restored",
+                    maskedValue: "\(currentResult.restoredCount) restored",
                     trailingTitle: "Restoration"
                 ) {
                     Text("Local in-memory")
@@ -40,15 +35,15 @@ struct UnmaskReplyView: View {
 
                 HStack(spacing: 16) {
                     inputColumn
-                    outputColumn
+                    outputColumn(for: currentResult)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                footer
+                footer(for: currentResult)
             }
             .frame(maxWidth: .infinity)
 
-            mappingsSidebar
+            mappingsSidebar(mappings: currentMappings, restoredSet: restoredSet)
                 .frame(width: Theme.sidebarWidth)
                 .frame(maxHeight: .infinity)
         }
@@ -58,7 +53,7 @@ struct UnmaskReplyView: View {
             if replyInput.isEmpty,
                let clip = NSPasteboard.general.string(forType: .string),
                !clip.isEmpty,
-               Masker.unmaskReply(clip, using: activeMappings).restoredCount > 0 {
+               Masker.unmaskReply(clip, using: currentMappings).restoredCount > 0 {
                 replyInput = clip
             }
         }
@@ -89,7 +84,7 @@ struct UnmaskReplyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var outputColumn: some View {
+    private func outputColumn(for result: UnmaskReplyResult) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Restored output").font(.headline)
@@ -120,7 +115,7 @@ struct UnmaskReplyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var mappingsSidebar: some View {
+    private func mappingsSidebar(mappings: [UnmaskMapping], restoredSet: Set<String>) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 5) {
                 Label("Active mappings", systemImage: "rectangle.stack")
@@ -128,7 +123,7 @@ struct UnmaskReplyView: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 0)
-                Text("\(activeMappings.count)")
+                Text("\(mappings.count)")
                     .font(.caption.bold())
                     .foregroundStyle(Theme.blue)
                     .lineLimit(1)
@@ -141,7 +136,7 @@ struct UnmaskReplyView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Divider()
-            if activeMappings.isEmpty {
+            if mappings.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "arrow.uturn.backward.circle")
                         .font(.system(size: 30))
@@ -157,8 +152,8 @@ struct UnmaskReplyView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        ForEach(activeMappings) { item in
-                            mappingCard(item)
+                        ForEach(mappings) { item in
+                            mappingCard(item, matched: restoredSet.contains(item.placeholder))
                         }
                     }
                     .padding(20)
@@ -169,9 +164,9 @@ struct UnmaskReplyView: View {
             HStack(spacing: 8) {
                 Button("Import…", systemImage: "square.and.arrow.down", action: importMappings)
                     .buttonStyle(ActionButtonStyle())
-                Button("Export…", systemImage: "square.and.arrow.up", action: exportMappings)
+                Button("Export…", systemImage: "square.and.arrow.up", action: { exportMappings(mappings) })
                     .buttonStyle(ActionButtonStyle())
-                    .disabled(activeMappings.isEmpty)
+                    .disabled(mappings.isEmpty)
                 Spacer(minLength: 0)
             }
             Label("Matched placeholders in reply are highlighted", systemImage: "info.circle")
@@ -184,9 +179,8 @@ struct UnmaskReplyView: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.85)))
     }
 
-    private func mappingCard(_ item: UnmaskMapping) -> some View {
-        let matched = restoredSet.contains(item.placeholder)
-        return VStack(alignment: .leading, spacing: 8) {
+    private func mappingCard(_ item: UnmaskMapping, matched: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(item.placeholder)
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
@@ -227,7 +221,7 @@ struct UnmaskReplyView: View {
         )
     }
 
-    private var footer: some View {
+    private func footer(for result: UnmaskReplyResult) -> some View {
         HStack {
             Label("All restoration stays in memory on your Mac.", systemImage: "lock.shield")
                 .font(.callout)
@@ -253,13 +247,13 @@ struct UnmaskReplyView: View {
         }
     }
 
-    private func exportMappings() {
+    private func exportMappings(_ mappings: [UnmaskMapping]) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "GhostPaste-Mappings.json"
         panel.message = "Warning: This file contains unmasked original values. Store it securely."
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let data = try? RulesStore.exportUnmaskData(mappings: activeMappings) else { return }
+        guard let data = try? RulesStore.exportUnmaskData(mappings: mappings) else { return }
         try? data.write(to: url, options: .atomic)
     }
 

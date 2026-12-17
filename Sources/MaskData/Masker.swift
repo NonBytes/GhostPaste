@@ -144,6 +144,26 @@ enum Masker {
         return String(inner[..<underscore])
     }
 
+    static func nextPlaceholder(
+        for kind: String,
+        original: String,
+        counts: inout [String: Int],
+        reservedPlaceholders: [String: String]
+    ) -> String {
+        if !original.isEmpty,
+           let matched = reservedPlaceholders.first(where: {
+               $0.value == original && placeholderKind($0.key) == kind
+           }) {
+            return matched.key
+        }
+        var next = counts[kind, default: 0] + 1
+        while reservedPlaceholders["[\(kind)_\(next)]"] != nil {
+            next += 1
+        }
+        counts[kind] = next
+        return "[\(kind)_\(next)]"
+    }
+
     static func mask(_ input: String, custom: String, automatic: Bool = true,
                      excluded: Set<String> = [], regexRules: [RegexRule] = [],
                      detectNames: Bool = false,
@@ -162,19 +182,7 @@ enum Masker {
             for previous in pending.reversed() {
                 original = original.replacingOccurrences(of: previous.sentinel, with: previous.original)
             }
-            let label: String
-            if let matched = reservedPlaceholders.first(where: {
-                $0.value == original && Self.placeholderKind($0.key) == kind
-            }) {
-                label = matched.key
-            } else {
-                var next = counts[kind, default: 0] + 1
-                while reservedPlaceholders["[\(kind)_\(next)]"] != nil {
-                    next += 1
-                }
-                counts[kind] = next
-                label = "[\(kind)_\(next)]"
-            }
+            let label = nextPlaceholder(for: kind, original: original, counts: &counts, reservedPlaceholders: reservedPlaceholders)
             let sentinel = prefix + String(UnicodeScalar(0xF0000 + pending.count)!) + prefix
             replacements[key] = sentinel
             pending.append((sentinel, label, original, kind))
