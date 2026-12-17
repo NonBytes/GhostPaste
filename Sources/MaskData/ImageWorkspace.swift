@@ -157,6 +157,7 @@ struct ImageNotice: Equatable {
     private var generation = UUID()
     private var copiedChange: Int?
     private var copiedTempFolder: URL?
+    private var pdfTempFolder: URL?
 
     private func cleanupCopiedTempFolder() {
         guard let folder = copiedTempFolder else { return }
@@ -164,8 +165,15 @@ struct ImageNotice: Equatable {
         copiedTempFolder = nil
     }
 
+    private func cleanupPDFTempFolder() {
+        guard let folder = pdfTempFolder else { return }
+        try? FileManager.default.removeItem(at: folder)
+        pdfTempFolder = nil
+    }
+
     func clear() {
         cleanupCopiedTempFolder()
+        cleanupPDFTempFolder()
         loadGeneration = UUID()
         exportRevision = UUID()
         loading = false
@@ -200,10 +208,51 @@ struct ImageNotice: Equatable {
     }
 
     func loadFiles(_ urls: [URL], custom: String, rules: [RegexRule], detectNames: Bool = false) {
-        guard let first = urls.first else { return }
-        queue = urls
-        queueIndex = 0
-        load(.file(first), custom: custom, rules: rules, detectNames: detectNames)
+        guard !urls.isEmpty else { return }
+        cleanupPDFTempFolder()
+        guard urls.contains(where: PDFRedaction.isPDF) else {
+            queue = urls
+            queueIndex = 0
+            load(.file(urls[0]), custom: custom, rules: rules, detectNames: detectNames)
+            return
+        }
+        let token = UUID()
+        loadGeneration = token
+        exportRevision = UUID()
+        generation = UUID()
+        invalidateMatching()
+        busy = false
+        loading = true
+        notice = nil
+        latestCustom = custom
+        latestRules = rules
+        latestDetectNames = detectNames
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RedactLens-PDF-\(UUID().uuidString)", isDirectory: true)
+        pdfTempFolder = folder
+        Task {
+            let expanded = await Task.detached(priority: .userInitiated) { () -> [URL] in
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                var result: [URL] = []
+                for url in urls {
+                    if PDFRedaction.isPDF(url) {
+                        result.append(contentsOf: PDFRedaction.renderPages(from: url, into: folder))
+                    } else {
+                        result.append(url)
+                    }
+                }
+                return result
+            }.value
+            guard token == loadGeneration else { return }
+            guard let first = expanded.first else {
+                loading = false
+                notice = ImageNotice(text: "Could not render PDF pages.", isError: true)
+                return
+            }
+            queue = expanded
+            queueIndex = 0
+            load(.file(first), custom: custom, rules: rules, detectNames: detectNames)
+        }
     }
 
     func previousImage(custom: String, rules: [RegexRule], detectNames: Bool) {
@@ -401,25 +450,95 @@ struct ImageNotice: Equatable {
         }
     }
 
-    private func renderQueuePNGs(to folder: URL, custom: String, rules: [RegexRule], detectNames: Bool) async -> [URL] {
+    private func renderQueuePNGData(custom: String, rules: [RegexRule], detectNames: Bool) async -> [(name: String, data: Data)] {
         let urls = queue
+        let currentIndex = queueIndex
+        let currentBoxes = boxes
         let style = maskStyle
         let decode = decode
         let recognize = recognize
         let encode = encode
-        var written: [URL] = []
-        for url in urls {
-            guard let cgImage = await decode(.file(url)),
-                  let lines = try? await recognize(cgImage) else { continue }
-            let detectedBoxes = lines.flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
-            guard let data = await encode(cgImage, detectedBoxes, style) else { continue }
+        var results: [(String, Data)] = []
+        for (index, url) in urls.enumerated() {
+            guard let cgImage = await decode(.file(url)) else { continue }
+            let targetBoxes: [RedactionBox]
+            if index == currentIndex, !currentBoxes.isEmpty {
+                targetBoxes = currentBoxes
+            } else if let lines = try? await recognize(cgImage) {
+                targetBoxes = lines.detectedBoxes(custom: custom, rules: rules, detectNames: detectNames)
+            } else {
+                continue
+            }
+            guard let data = await encode(cgImage, targetBoxes, style) else { continue }
             let stem = url.deletingPathExtension().lastPathComponent
-            let dest = folder.appendingPathComponent("\(stem)-redacted.png")
+            results.append(("\(stem)-redacted.png", data))
+        }
+        return results
+    }
+
+    private func renderQueuePNGs(to folder: URL, custom: String, rules: [RegexRule], detectNames: Bool) async -> [URL] {
+        let rendered = await renderQueuePNGData(custom: custom, rules: rules, detectNames: detectNames)
+        var written: [URL] = []
+        for (name, data) in rendered {
+            let dest = folder.appendingPathComponent(name)
             if (try? await ImageIOService.shared.write(data, to: dest)) != nil {
                 written.append(dest)
             }
         }
         return written
+    }
+
+    func exportPDF(custom: String, rules: [RegexRule], detectNames: Bool) {
+        guard !exporting, !loading else { return }
+        if hasQueue {
+            guard confirmReviewAlert(
+                "Export all \(queue.count) pages as PDF?",
+                "Each page will be scanned locally with your current masking rules and combined into a redacted PDF."
+            ) else { return }
+        } else {
+            guard canExport,
+                  confirmReviewAlert(
+                    "Export redacted PDF?",
+                    "Check the preview before saving. Original text inside masked areas is removed from the PDF."
+                  ) else { return }
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = "redacted.pdf"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        exporting = true
+        notice = nil
+        if hasQueue {
+            let total = queue.count
+            Task {
+                defer { exporting = false }
+                let rendered = await renderQueuePNGData(custom: custom, rules: rules, detectNames: detectNames)
+                let saved = await Task.detached(priority: .userInitiated) {
+                    PDFRedaction.exportPDF(from: rendered.map(\.data), to: destination)
+                }.value
+                notice = ImageNotice(
+                    text: saved ? "Exported \(rendered.count)-page PDF (\(total) total)." : "Could not export PDF.",
+                    isError: !saved || rendered.count < total
+                )
+            }
+        } else if let source = image {
+            let activeBoxes = boxes
+            let style = maskStyle
+            let encode = encode
+            Task {
+                defer { exporting = false }
+                guard let png = await encode(source, activeBoxes, style) else {
+                    notice = ImageNotice(text: "Could not render PDF page.", isError: true)
+                    return
+                }
+                let saved = await Task.detached(priority: .userInitiated) {
+                    PDFRedaction.exportPDF(from: [png], to: destination)
+                }.value
+                notice = ImageNotice(text: saved ? "PDF saved." : "Could not save PDF.", isError: !saved)
+            }
+        } else {
+            exporting = false
+        }
     }
 
     func exportAll(custom: String, rules: [RegexRule], detectNames: Bool) {
@@ -534,6 +653,8 @@ struct ImageWorkspace: View {
                             }.disabled(!session.canGoNext).help("Next image")
                             Button("Export All…") { session.exportAll(custom: custom, rules: rules, detectNames: detectNames) }
                                 .disabled(session.exporting || session.loading)
+                            Button("Export PDF…") { session.exportPDF(custom: custom, rules: rules, detectNames: detectNames) }
+                                .disabled(session.exporting || session.loading)
                             Button("Copy All") { session.copyAll(custom: custom, rules: rules, detectNames: detectNames) }
                                 .disabled(session.exporting || session.loading)
                         }
@@ -629,6 +750,10 @@ struct ImageWorkspace: View {
                     Button("Clear image", systemImage: "trash", role: .destructive) { session.clear() }
                     Button("Export PNG") { session.export(copy: false) }
                         .disabled(!ready)
+                    if !session.hasQueue {
+                        Button("Export PDF…") { session.exportPDF(custom: custom, rules: rules, detectNames: detectNames) }
+                            .disabled(!ready)
+                    }
                     Button("Copy for AI", systemImage: "doc.on.doc") { session.export(copy: true) }
                         .buttonStyle(ActionButtonStyle(primary: true))
                         .keyboardShortcut("c")
@@ -665,7 +790,7 @@ struct ImageWorkspace: View {
 
     private func openPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic, .pdf]
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK, !panel.urls.isEmpty {
             session.loadFiles(panel.urls, custom: custom, rules: rules, detectNames: detectNames)

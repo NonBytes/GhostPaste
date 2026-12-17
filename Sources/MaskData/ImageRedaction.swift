@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 import Vision
 import CoreText
 import CoreImage
+import PDFKit
+import AppKit
 
 enum MaskStyle: String, CaseIterable, Identifiable, Sendable {
     case placeholder = "Placeholder"
@@ -424,5 +426,57 @@ enum ImageRedaction {
         guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, output, nil)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
+    }
+}
+
+enum PDFRedaction {
+    static func isPDF(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "pdf"
+    }
+
+    static func renderPages(from url: URL, into folder: URL, scale: CGFloat = 2.0) -> [URL] {
+        guard let document = PDFDocument(url: url), document.pageCount > 0 else { return [] }
+        let stem = url.deletingPathExtension().lastPathComponent
+        var pages: [URL] = []
+        for index in 0..<document.pageCount {
+            guard let page = document.page(at: index) else { continue }
+            let bounds = page.bounds(for: .mediaBox)
+            let width = max(1, Int((bounds.width * scale).rounded()))
+            let height = max(1, Int((bounds.height * scale).rounded()))
+            guard let ctx = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ) else { continue }
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
+            page.draw(with: .mediaBox, to: ctx)
+            guard let cgImage = ctx.makeImage() else { continue }
+            let data = NSMutableData()
+            guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { continue }
+            CGImageDestinationAddImage(dest, cgImage, nil)
+            guard CGImageDestinationFinalize(dest) else { continue }
+            let fileURL = folder.appendingPathComponent(String(format: "%@-page-%03d.png", stem, index + 1))
+            if (try? (data as Data).write(to: fileURL, options: .atomic)) != nil {
+                pages.append(fileURL)
+            }
+        }
+        return pages
+    }
+
+    static func exportPDF(from pngDataList: [Data], to destination: URL) -> Bool {
+        let document = PDFDocument()
+        for data in pngDataList {
+            guard let image = NSImage(data: data), let page = PDFPage(image: image) else { continue }
+            document.insert(page, at: document.pageCount)
+        }
+        guard document.pageCount > 0 else { return false }
+        return document.write(to: destination)
     }
 }

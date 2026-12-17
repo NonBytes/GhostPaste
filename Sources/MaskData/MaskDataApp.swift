@@ -91,14 +91,30 @@ final class AppPreferences {
         }
     }
     var lastQuickMaskCount: Int?
+    private(set) var lastClipboardOriginal: String?
+    var canUndoQuickMask: Bool { lastClipboardOriginal != nil }
+    var quickMaskHotkey: QuickMaskHotkey {
+        didSet {
+            UserDefaults.standard.set(quickMaskHotkey.rawValue, forKey: "quickMaskHotkey")
+            applyQuickMaskHotkey()
+        }
+    }
 
     init() {
         let save = UserDefaults.standard.bool(forKey: "saveRulesLocally")
         self.saveRulesLocally = save
+        let savedHotkey = UserDefaults.standard.string(forKey: "quickMaskHotkey").flatMap(QuickMaskHotkey.init(rawValue:))
+        self.quickMaskHotkey = savedHotkey ?? .ctrlOptionM
         if save {
             let loaded = RulesStore.load()
             self.custom = loaded.custom
             self.regexRules = loaded.rules
+        }
+    }
+
+    func applyQuickMaskHotkey() {
+        GlobalHotKeyManager.shared.register(quickMaskHotkey) { [weak self] in
+            self?.maskClipboard()
         }
     }
 
@@ -108,6 +124,7 @@ final class AppPreferences {
             lastQuickMaskCount = nil
             return nil
         }
+        lastClipboardOriginal = input
         let result = Masker.mask(
             input,
             custom: custom,
@@ -121,10 +138,65 @@ final class AppPreferences {
         lastQuickMaskCount = count
         return count
     }
+
+    @discardableResult
+    func undoLastQuickMask(pasteboard: NSPasteboard = .general) -> Bool {
+        guard let original = lastClipboardOriginal else { return false }
+        pasteboard.clearContents()
+        pasteboard.setString(original, forType: .string)
+        lastClipboardOriginal = nil
+        lastQuickMaskCount = nil
+        return true
+    }
+
+    func exportRulesProfile() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "RedactLens-Profile.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? RulesStore.exportProfileData(custom: custom, rules: regexRules) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    func importRulesProfile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url,
+              let data = try? Data(contentsOf: url),
+              let profile = try? RulesStore.importProfile(from: data) else { return }
+        pushCustomUndo()
+        custom = CustomWords.merging(profile.customWords.joined(separator: "\n"), into: custom)
+        regexRules = RulesStore.mergeRegexRules(existing: regexRules, imported: profile.regexRules)
+    }
+}
+
+extension Notification.Name {
+    static let redactLensOpenFiles = Notification.Name("redactLensOpenFiles")
+}
+
+final class RedactLensAppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor static var pendingURLs: [URL] = []
+
+    @MainActor static func consumePendingURLs() -> [URL] {
+        let urls = pendingURLs
+        pendingURLs = []
+        return urls
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return }
+        Task { @MainActor in
+            Self.pendingURLs.append(contentsOf: files)
+            NotificationCenter.default.post(name: .redactLensOpenFiles, object: nil)
+        }
+    }
 }
 
 @main
 struct RedactLensApp: App {
+    @NSApplicationDelegateAdaptor(RedactLensAppDelegate.self) private var appDelegate
     @State private var updater = UpdateChecker()
     @State private var prefs = AppPreferences()
 
@@ -169,6 +241,9 @@ struct RedactLensApp: App {
                     .keyboardShortcut("r", modifiers: [.command])
                     .disabled(MenuActions.shared.sharedActions == nil)
                 Divider()
+                Button("Export Rules Profile…") { prefs.exportRulesProfile() }
+                Button("Import Rules Profile…") { prefs.importRulesProfile() }
+                Divider()
                 Button("Rescan Image") { MenuActions.shared.imageActions?.rescan() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(!(MenuActions.shared.imageActions?.canRescan ?? false))
@@ -189,6 +264,23 @@ struct RedactLensApp: App {
         MenuBarExtra("RedactLens", systemImage: "eye.slash.circle") {
             Button("Mask Clipboard") {
                 prefs.maskClipboard()
+            }
+            Button("Undo Last Quick Mask") {
+                prefs.undoLastQuickMask()
+            }
+            .disabled(!prefs.canUndoQuickMask)
+            Menu("Global Hotkey (\(prefs.quickMaskHotkey.title))") {
+                ForEach(QuickMaskHotkey.allCases) { option in
+                    Button {
+                        prefs.quickMaskHotkey = option
+                    } label: {
+                        if prefs.quickMaskHotkey == option {
+                            Label(option.title, systemImage: "checkmark")
+                        } else {
+                            Text(option.title)
+                        }
+                    }
+                }
             }
             if let count = prefs.lastQuickMaskCount {
                 Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
@@ -225,6 +317,7 @@ struct AppRootView: View {
             }
         }
         .task {
+            prefs.applyQuickMaskHotkey()
             await OCRService.shared.prepare()
             withAnimation(.easeOut(duration: 0.25)) { ready = true }
             await updater.checkInBackground()
@@ -310,6 +403,25 @@ struct ContentView: View {
         .onAppear {
             masking.update(maskInput)
             scrollSync.isEnabled = syncTextScroll
+            let files = RedactLensAppDelegate.consumePendingURLs()
+            if !files.isEmpty {
+                imageMode = true
+                session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .redactLensOpenFiles)) { _ in
+            let files = RedactLensAppDelegate.consumePendingURLs()
+            guard !files.isEmpty else { return }
+            imageMode = true
+            session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty else { return false }
+            imageMode = true
+            session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+            return true
         }
         .onChange(of: syncTextScroll) { scrollSync.isEnabled = syncTextScroll }
         .onChange(of: maskInput) { masking.update(maskInput) }

@@ -1,5 +1,11 @@
 import Foundation
 
+struct RulesProfile: Codable, Equatable, Sendable {
+    var version: Int = 1
+    var customWords: [String]
+    var regexRules: [RegexRule]
+}
+
 /// Persists custom words and regex rules in Application Support only when the user opts in.
 enum RulesStore {
     static let defaultDirectory: URL = {
@@ -37,5 +43,29 @@ enum RulesStore {
         let fm = FileManager.default
         try? fm.removeItem(at: directory.appendingPathComponent("custom_words.txt"))
         try? fm.removeItem(at: directory.appendingPathComponent("regex_rules.json"))
+    }
+
+    static func exportProfileData(custom: String, rules: [RegexRule]) throws -> Data {
+        let words = CustomWords.values(in: custom)
+        let profile = RulesProfile(customWords: words, regexRules: rules)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(profile)
+    }
+
+    static func importProfile(from data: Data) throws -> RulesProfile {
+        try JSONDecoder().decode(RulesProfile.self, from: data)
+    }
+
+    static func mergeRegexRules(existing: [RegexRule], imported: [RegexRule]) -> [RegexRule] {
+        var result = existing
+        var seen = Set(existing.map { "\($0.name)\u{0}\($0.pattern)" })
+        for rule in imported {
+            let key = "\(rule.name)\u{0}\(rule.pattern)"
+            if seen.insert(key).inserted {
+                result.append(RegexRule(name: rule.name, pattern: rule.pattern, isEnabled: rule.isEnabled))
+            }
+        }
+        return result
     }
 }

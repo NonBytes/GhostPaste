@@ -16,6 +16,7 @@
 		60A400464A386020797BCB37 /* TextMaskSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD28A48ADB92A07D67168138 /* TextMaskSession.swift */; };
 		69DECE8ABCEA3BAA523C3833 /* ImageWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 859D02B79A212F0730D19D1E /* ImageWorkspace.swift */; };
 		6C21648D540110CA538BFF5C /* MaskDataApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23AA9A2DD230338C568B9263 /* MaskDataApp.swift */; };
+		791CA926F3DF4A6DB88FA0DE /* GlobalHotKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 284BD28BBEAAD1A49418452F /* GlobalHotKey.swift */; };
 		7AA29EA5F42B85F13E3EE846 /* DetectedValuesTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82A4BC5FD59FB8A5F5DE5FC8 /* DetectedValuesTableView.swift */; };
 		7D998BC8AA9EA7C6BED2BE3E /* ImageRedaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69B5C518A4277695C802B7E2 /* ImageRedaction.swift */; };
 		801005BDD9B3D4BE46A3FCEA /* ExpandedTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60FE22356AA732CCCC061C56 /* ExpandedTextEditor.swift */; };
@@ -52,6 +53,7 @@
 		1492A3BE2A27297C822ED51D /* CustomWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomWordsTests.swift; sourceTree = "<group>"; };
 		23AA9A2DD230338C568B9263 /* MaskDataApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaskDataApp.swift; sourceTree = "<group>"; };
 		268496478D70E9105C7D0205 /* UndoRedoStack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndoRedoStack.swift; sourceTree = "<group>"; };
+		284BD28BBEAAD1A49418452F /* GlobalHotKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotKey.swift; sourceTree = "<group>"; };
 		4A67010DD34FC056E730FB12 /* RegexRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegexRuleTests.swift; sourceTree = "<group>"; };
 		4FD06285DD3EE0E393FAA05C /* ImagePanScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePanScrollView.swift; sourceTree = "<group>"; };
 		538BF3CEA68AB2146A4735C9 /* RedactionAreasTableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedactionAreasTableView.swift; sourceTree = "<group>"; };
@@ -98,6 +100,7 @@
 				6BFF78BD2578C17910CE0A73 /* CustomWordsView.swift */,
 				82A4BC5FD59FB8A5F5DE5FC8 /* DetectedValuesTableView.swift */,
 				60FE22356AA732CCCC061C56 /* ExpandedTextEditor.swift */,
+				284BD28BBEAAD1A49418452F /* GlobalHotKey.swift */,
 				EBF8FD1460DDDF745314CB76 /* HighlightedTextEditor.swift */,
 				4FD06285DD3EE0E393FAA05C /* ImagePanScrollView.swift */,
 				69B5C518A4277695C802B7E2 /* ImageRedaction.swift */,
@@ -242,6 +245,7 @@
 				58F933C2DEAFEB65046981CB /* CustomWordsView.swift in Sources */,
 				7AA29EA5F42B85F13E3EE846 /* DetectedValuesTableView.swift in Sources */,
 				801005BDD9B3D4BE46A3FCEA /* ExpandedTextEditor.swift in Sources */,
+				791CA926F3DF4A6DB88FA0DE /* GlobalHotKey.swift in Sources */,
 				DBB0C3548DFC497CF3036E2E /* HighlightedTextEditor.swift in Sources */,
 				F881188AB8CBD5AC520E983D /* ImagePanScrollView.swift in Sources */,
 				7D998BC8AA9EA7C6BED2BE3E /* ImageRedaction.swift in Sources */,

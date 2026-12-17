@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import XCTest
 @testable import MaskData
 
@@ -51,5 +52,91 @@ final class NewFeaturesTests: XCTestCase {
         let count = prefs.maskClipboard(pasteboard: pb)
         XCTAssertNil(count)
         XCTAssertNil(prefs.lastQuickMaskCount)
+    }
+
+    @MainActor
+    func testAppPreferencesUndoLastQuickMaskRestoresClipboard() {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+
+        let prefs = AppPreferences()
+        prefs.automatic = true
+        prefs.custom = ""
+        prefs.regexRules = []
+
+        let original = "Send to bob@example.com"
+        pb.clearContents()
+        pb.setString(original, forType: .string)
+
+        XCTAssertEqual(prefs.maskClipboard(pasteboard: pb), 1)
+        XCTAssertTrue(prefs.canUndoQuickMask)
+        XCTAssertEqual(pb.string(forType: .string), "Send to [EMAIL_1]")
+
+        XCTAssertTrue(prefs.undoLastQuickMask(pasteboard: pb))
+        XCTAssertFalse(prefs.canUndoQuickMask)
+        XCTAssertEqual(pb.string(forType: .string), original)
+        XCTAssertNil(prefs.lastQuickMaskCount)
+    }
+
+    func testQuickMaskHotkeyOptionsHaveModifiersWhenEnabled() {
+        XCTAssertEqual(QuickMaskHotkey.off.modifiers, 0)
+        for option in QuickMaskHotkey.allCases where option != .off {
+            XCTAssertNotEqual(option.modifiers, 0)
+            XCTAssertFalse(option.title.isEmpty)
+        }
+    }
+
+    func testRulesProfileExportImportAndMerge() throws {
+        let rules = [
+            RegexRule(name: "TOKEN", pattern: "tok_[a-z0-9]+", isEnabled: true)
+        ]
+        let data = try RulesStore.exportProfileData(custom: "Alpha\nBeta", rules: rules)
+        let imported = try RulesStore.importProfile(from: data)
+        XCTAssertEqual(imported.customWords, ["Alpha", "Beta"])
+        XCTAssertEqual(imported.regexRules.count, 1)
+        XCTAssertEqual(imported.regexRules.first?.name, "TOKEN")
+
+        let merged = RulesStore.mergeRegexRules(
+            existing: rules,
+            imported: [
+                RegexRule(name: "TOKEN", pattern: "tok_[a-z0-9]+", isEnabled: false),
+                RegexRule(name: "KEY", pattern: "key_[0-9]+", isEnabled: true)
+            ]
+        )
+        XCTAssertEqual(merged.count, 2)
+        XCTAssertEqual(merged.map(\.name), ["TOKEN", "KEY"])
+    }
+
+    func testPDFRedactionRendersPagesAndExportsPDF() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RedactLens-PDFTest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let imageSize = NSSize(width: 200, height: 120)
+        let pageImage = NSImage(size: imageSize)
+        pageImage.lockFocus()
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: imageSize).fill()
+        pageImage.unlockFocus()
+
+        let doc = PDFDocument()
+        for idx in 0..<2 {
+            let page = try XCTUnwrap(PDFPage(image: pageImage))
+            doc.insert(page, at: idx)
+        }
+        let sourcePDF = tempDir.appendingPathComponent("sample.pdf")
+        XCTAssertTrue(doc.write(to: sourcePDF))
+
+        let pagesDir = tempDir.appendingPathComponent("pages", isDirectory: true)
+        try FileManager.default.createDirectory(at: pagesDir, withIntermediateDirectories: true)
+        let rendered = PDFRedaction.renderPages(from: sourcePDF, into: pagesDir, scale: 1.0)
+        XCTAssertEqual(rendered.count, 2)
+
+        let pngDataList = try rendered.map { try Data(contentsOf: $0) }
+        let exportedPDF = tempDir.appendingPathComponent("exported.pdf")
+        XCTAssertTrue(PDFRedaction.exportPDF(from: pngDataList, to: exportedPDF))
+        let reloaded = try XCTUnwrap(PDFDocument(url: exportedPDF))
+        XCTAssertEqual(reloaded.pageCount, 2)
     }
 }
