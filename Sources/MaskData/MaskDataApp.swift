@@ -1453,7 +1453,6 @@ struct ContentView: View {
         if !skipUnsavedCheck {
             guard confirmSaveIfDirty() else { return }
         }
-        var password: String? = nil
         if ProjectStore.isEncryptedFile(at: url) {
             var message = "Enter the password for \"\(url.deletingPathExtension().lastPathComponent)\"."
             while true {
@@ -1472,7 +1471,7 @@ struct ContentView: View {
                 }
             }
         }
-        guard let project = try? ProjectStore.load(from: url, password: password) else {
+        guard let project = try? ProjectStore.load(from: url) else {
             projects.recentProjects = ProjectStore.removeRecent(url: url)
             return
         }

@@ -220,7 +220,7 @@ struct LocalAIRenameSuggestion: Codable, Equatable, Sendable {
             cleaned = String(cleaned[assistantTag.upperBound...])
         }
 
-        let decoded = decodeSuggestionsJSON(from: cleaned)
+        let decoded = decodeSuggestionsJSON(LocalAISuggestion.self, from: cleaned)
         guard !decoded.isEmpty else { return [] }
         var seen: Set<String> = []
         return decoded.compactMap { item in
@@ -241,25 +241,25 @@ struct LocalAIRenameSuggestion: Codable, Equatable, Sendable {
         }
     }
 
-    nonisolated private static func decodeSuggestionsJSON(from text: String) -> [LocalAISuggestion] {
+    nonisolated private static func decodeSuggestionsJSON<T: Decodable>(_ type: T.Type, from text: String) -> [T] {
         let decoder = JSONDecoder()
         if let fence = text.range(of: "```json", options: [.backwards, .caseInsensitive]) {
             let afterFence = String(text[fence.upperBound...])
             let body = afterFence.components(separatedBy: "```").first ?? afterFence
-            if let found = decodeFirstArrayOrObject(in: body, using: decoder) {
+            if let found = decodeArrayOrSingle(type, in: body, using: decoder) {
                 return found
             }
         }
-        return decodeFirstArrayOrObject(in: text, using: decoder) ?? []
+        return decodeArrayOrSingle(type, in: text, using: decoder) ?? []
     }
 
-    nonisolated private static func decodeFirstArrayOrObject(in text: String, using decoder: JSONDecoder) -> [LocalAISuggestion]? {
+    nonisolated private static func decodeArrayOrSingle<T: Decodable>(_ type: T.Type, in text: String, using decoder: JSONDecoder) -> [T]? {
         if let end = text.lastIndex(of: "]") {
             var idx = text.startIndex
             while idx <= end {
                 if text[idx] == "[",
                    let data = String(text[idx...end]).data(using: .utf8),
-                   let array = try? decoder.decode([LocalAISuggestion].self, from: data) {
+                   let array = try? decoder.decode([T].self, from: data) {
                     return array
                 }
                 idx = text.index(after: idx)
@@ -270,7 +270,7 @@ struct LocalAIRenameSuggestion: Codable, Equatable, Sendable {
             while idx <= end {
                 if text[idx] == "{",
                    let data = String(text[idx...end]).data(using: .utf8),
-                   let single = try? decoder.decode(LocalAISuggestion.self, from: data) {
+                   let single = try? decoder.decode(T.self, from: data) {
                     return [single]
                 }
                 idx = text.index(after: idx)
@@ -290,18 +290,7 @@ struct LocalAIRenameSuggestion: Codable, Equatable, Sendable {
         let ignoredLabels: Set<String> = [
             "KEEP", "NONE", "UNKNOWN", "SAME", "UNCHANGED", "CUSTOM", "SECRET", "NUMBER", "AI_MASK", "SHORT_UPPER_TAG"
         ]
-        let decoder = JSONDecoder()
-        var decoded: [LocalAIRenameSuggestion] = []
-        if let fence = cleaned.range(of: "```json", options: [.backwards, .caseInsensitive]) {
-            let afterFence = String(cleaned[fence.upperBound...])
-            let body = afterFence.components(separatedBy: "```").first ?? afterFence
-            if let arr = decodeRenameArrayOrObject(in: body, using: decoder) {
-                decoded = arr
-            }
-        }
-        if decoded.isEmpty, let arr = decodeRenameArrayOrObject(in: cleaned, using: decoder) {
-            decoded = arr
-        }
+        let decoded = decodeSuggestionsJSON(LocalAIRenameSuggestion.self, from: cleaned)
         var result: [String: String] = [:]
         for item in decoded {
             let placeholder = item.placeholder.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -315,32 +304,6 @@ struct LocalAIRenameSuggestion: Codable, Equatable, Sendable {
             result[placeholder] = cleanedLabel
         }
         return result
-    }
-
-    nonisolated private static func decodeRenameArrayOrObject(in text: String, using decoder: JSONDecoder) -> [LocalAIRenameSuggestion]? {
-        if let end = text.lastIndex(of: "]") {
-            var idx = text.startIndex
-            while idx <= end {
-                if text[idx] == "[",
-                   let data = String(text[idx...end]).data(using: .utf8),
-                   let array = try? decoder.decode([LocalAIRenameSuggestion].self, from: data) {
-                    return array
-                }
-                idx = text.index(after: idx)
-            }
-        }
-        if let end = text.lastIndex(of: "}") {
-            var idx = text.startIndex
-            while idx <= end {
-                if text[idx] == "{",
-                   let data = String(text[idx...end]).data(using: .utf8),
-                   let single = try? decoder.decode(LocalAIRenameSuggestion.self, from: data) {
-                    return [single]
-                }
-                idx = text.index(after: idx)
-            }
-        }
-        return nil
     }
 }
 
