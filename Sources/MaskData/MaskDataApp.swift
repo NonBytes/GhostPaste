@@ -583,7 +583,9 @@ struct ContentView: View {
     @State private var activeMaskView: MaskingNSTextView?
     private var result: MaskResult { masking.result }
     private var maskInput: TextMaskInput {
-        .init(source: source, custom: prefs.custom, automatic: prefs.automatic, excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames)
+        .init(source: source, custom: prefs.custom, automatic: prefs.automatic,
+              excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames,
+              reservedPlaceholders: reservedPlaceholders(for: .image))
     }
 
     @State private var mode: WorkspaceMode = .text
@@ -626,13 +628,7 @@ struct ContentView: View {
                 textWorkspace
             case .unmask:
                 UnmaskReplyView(mode: $mode, prefs: prefs) {
-                    let textMappings = result.replacements
-                        .filter(\.isMasked)
-                        .map { UnmaskMapping(placeholder: $0.replacement, original: $0.original) }
-                    let imageMappings = session.boxes
-                        .filter { $0.enabled && !$0.label.isEmpty && !$0.originalText.isEmpty }
-                        .map { UnmaskMapping(placeholder: $0.label, original: $0.originalText) }
-                    return textMappings.isEmpty ? (imageMappings.isEmpty ? prefs.lastUnmaskMappings : imageMappings) : textMappings
+                    combinedWorkspaceMappings()
                 }
             }
         }.background(Theme.background)
@@ -690,9 +686,16 @@ struct ContentView: View {
         .onChange(of: mode) { oldMode, newMode in
             if newMode != .text { MenuActions.shared.textActions = nil }
             if newMode != .image { MenuActions.shared.imageActions = nil }
-            if newMode == .unmask {
-                let mappings = mappingsForMode(oldMode)
+            if newMode == .image {
+                session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
+            } else if newMode == .unmask {
+                let mappings = combinedWorkspaceMappings()
                 if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
+            }
+        }
+        .onChange(of: result.replacements.map(\.id)) {
+            if mode != .image {
+                session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
             }
         }
     }
@@ -860,6 +863,24 @@ struct ContentView: View {
         copied = true
         let mappings = mappingsForMode(.text)
         if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
+    }
+
+    private func reservedPlaceholders(for targetMode: WorkspaceMode) -> [String: String] {
+        Dictionary(
+            mappingsForMode(targetMode).map { ($0.placeholder, $0.original) },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    private func combinedWorkspaceMappings() -> [UnmaskMapping] {
+        var seen: Set<String> = []
+        var merged: [UnmaskMapping] = []
+        for item in mappingsForMode(.text) + mappingsForMode(.image) + prefs.lastUnmaskMappings {
+            if seen.insert(item.placeholder).inserted {
+                merged.append(item)
+            }
+        }
+        return merged
     }
 
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {

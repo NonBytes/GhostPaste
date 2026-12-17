@@ -42,6 +42,7 @@ struct ImageNotice: Equatable {
 
     var image: CGImage?
     var renderedPreview: CGImage?
+    var reservedPlaceholders: [String: String] = [:]
     private var previewGeneration = UUID()
     private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var previewRendering = false
@@ -356,8 +357,9 @@ struct ImageNotice: Equatable {
         matchWorker = Task {
             while let job = pendingMatch {
                 pendingMatch = nil
+                let reserved = reservedPlaceholders
                 let found = await Task.detached(priority: .userInitiated) {
-                    job.lines.detectedBoxes(custom: job.custom, rules: job.rules, detectNames: job.detectNames)
+                    job.lines.detectedBoxes(custom: job.custom, rules: job.rules, detectNames: job.detectNames, reservedPlaceholders: reserved)
                 }.value
                 guard job.token == matchGeneration else { continue }
                 boxes = found + boxes.filter { $0.label == "Manual" }
@@ -365,6 +367,14 @@ struct ImageNotice: Equatable {
             matching = false
             matchWorker = nil
         }
+    }
+
+    func syncReservedPlaceholders(_ reserved: [String: String]) {
+        guard reserved != reservedPlaceholders else { return }
+        reservedPlaceholders = reserved
+        guard !boxes.isEmpty else { return }
+        let updated = RedactionBox.synchronizedLabels(for: boxes, reservedPlaceholders: reserved)
+        if updated != boxes { boxes = updated }
     }
 
     func setMask(ids: Set<UUID>? = nil, enabled: Bool) {

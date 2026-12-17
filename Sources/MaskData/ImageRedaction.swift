@@ -18,11 +18,42 @@ enum MaskStyle: String, CaseIterable, Identifiable, Sendable {
 
 struct RedactionBox: Identifiable, Equatable {
     let id = UUID()
-    let label: String
+    var label: String
     // Unit coordinates, origin at top left, independent of zoom.
     var rect: CGRect
     var enabled = true
     var originalText: String = ""
+
+    /// Reassigns numbered placeholder labels (`[KIND_N]`) so identical values reuse any matching
+    /// reserved placeholder and distinct values skip indices already reserved by another mode.
+    static func synchronizedLabels(for boxes: [RedactionBox], reservedPlaceholders: [String: String]) -> [RedactionBox] {
+        guard !boxes.isEmpty else { return boxes }
+        var assignedByKey: [String: String] = [:]
+        var usedLabels = Set(reservedPlaceholders.keys)
+        return boxes.map { box in
+            guard let kind = Masker.placeholderKind(box.label) else { return box }
+            var copy = box
+            let key = kind + ":" + box.originalText
+            if let existing = assignedByKey[key] {
+                copy.label = existing
+            } else if let matched = reservedPlaceholders.first(where: {
+                $0.value == box.originalText && Masker.placeholderKind($0.key) == kind
+            }) {
+                assignedByKey[key] = matched.key
+                copy.label = matched.key
+            } else {
+                var next = 1
+                while usedLabels.contains("[\(kind)_\(next)]") {
+                    next += 1
+                }
+                let label = "[\(kind)_\(next)]"
+                usedLabels.insert(label)
+                assignedByKey[key] = label
+                copy.label = label
+            }
+            return copy
+        }
+    }
 
     fileprivate static func paddedNormalizedRect(_ rect: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
         CGRect(x: rect.minX, y: 1 - rect.maxY, width: rect.width, height: rect.height)
@@ -109,7 +140,7 @@ extension Array where Element == OCRLine {
     /// lines (both mid-token wraps without spaces and multi-word wraps with spaces). Each
     /// matched line segment receives its own `RedactionBox` so surrounding normal text on the
     /// same lines is not covered, while sharing `originalText` and `label` so placeholders match.
-    func detectedBoxes(custom: String, rules: [RegexRule], detectNames: Bool = false) -> [RedactionBox] {
+    func detectedBoxes(custom: String, rules: [RegexRule], detectNames: Bool = false, reservedPlaceholders: [String: String] = [:]) -> [RedactionBox] {
         var candidates: [RedactionBox] = []
         for block in adjacentBlocks() {
             for line in block {
@@ -120,7 +151,7 @@ extension Array where Element == OCRLine {
                 candidates.append(contentsOf: block.detectedJoined(separator: " ", custom: custom, rules: rules, detectNames: detectNames))
             }
         }
-        return Self.deduplicated(candidates)
+        return RedactionBox.synchronizedLabels(for: Self.deduplicated(candidates), reservedPlaceholders: reservedPlaceholders)
     }
 
     private func adjacentBlocks() -> [[OCRLine]] {

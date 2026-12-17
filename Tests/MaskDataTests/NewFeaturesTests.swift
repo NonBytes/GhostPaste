@@ -305,4 +305,31 @@ final class NewFeaturesTests: XCTestCase {
         XCTAssertTrue(prefs.undoLastQuickMask(pasteboard: pb))
         XCTAssertEqual(pb.string(forType: .string), aiReply)
     }
+
+    func testMaskerSynchronizesPlaceholdersWithReservedMappings() {
+        let reserved = [
+            "[EMAIL_1]": "alice@example.com"
+        ]
+        let result = Masker.mask(
+            "Same: alice@example.com New: bob@example.com",
+            custom: "",
+            reservedPlaceholders: reserved
+        )
+        XCTAssertEqual(result.text, "Same: [EMAIL_1] New: [EMAIL_2]")
+    }
+
+    func testRedactionBoxSynchronizedLabelsAvoidsCollisionsAndReusesMatches() {
+        let boxes = [
+            RedactionBox(label: "[EMAIL_1]", rect: .zero, originalText: "bob@example.com"),
+            RedactionBox(label: "[EMAIL_2]", rect: .zero, originalText: "alice@example.com"),
+            RedactionBox(label: "Manual", rect: .zero, originalText: "")
+        ]
+        let synced = RedactionBox.synchronizedLabels(
+            for: boxes,
+            reservedPlaceholders: ["[EMAIL_1]": "alice@example.com"]
+        )
+        XCTAssertEqual(synced[0].label, "[EMAIL_2]")
+        XCTAssertEqual(synced[1].label, "[EMAIL_1]")
+        XCTAssertEqual(synced[2].label, "Manual")
+    }
 }

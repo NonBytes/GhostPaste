@@ -115,9 +115,19 @@ enum Masker {
         return count
     }
 
+    static func placeholderKind(_ label: String) -> String? {
+        guard label.hasPrefix("["), label.hasSuffix("]") else { return nil }
+        let inner = label.dropFirst().dropLast()
+        guard let underscore = inner.lastIndex(of: "_") else { return nil }
+        let suffix = inner[inner.index(after: underscore)...]
+        guard !suffix.isEmpty, suffix.allSatisfy(\.isNumber) else { return nil }
+        return String(inner[..<underscore])
+    }
+
     static func mask(_ input: String, custom: String, automatic: Bool = true,
                      excluded: Set<String> = [], regexRules: [RegexRule] = [],
-                     detectNames: Bool = false) -> MaskResult {
+                     detectNames: Bool = false,
+                     reservedPlaceholders: [String: String] = [:]) -> MaskResult {
         var text = input
         var counts: [String: Int] = [:]
         var replacements: [String: String] = [:]
@@ -128,14 +138,25 @@ enum Masker {
         func placeholder(_ value: String, kind: String) -> String {
             let key = kind + ":" + value
             if let existing = replacements[key] { return existing }
-            counts[kind, default: 0] += 1
-            let label = "[\(kind)_\(counts[kind]!)]"
-            let sentinel = prefix + String(UnicodeScalar(0xF0000 + pending.count)!) + prefix
-            replacements[key] = sentinel
             var original = value
             for previous in pending.reversed() {
                 original = original.replacingOccurrences(of: previous.sentinel, with: previous.original)
             }
+            let label: String
+            if let matched = reservedPlaceholders.first(where: {
+                $0.value == original && Self.placeholderKind($0.key) == kind
+            }) {
+                label = matched.key
+            } else {
+                var next = counts[kind, default: 0] + 1
+                while reservedPlaceholders["[\(kind)_\(next)]"] != nil {
+                    next += 1
+                }
+                counts[kind] = next
+                label = "[\(kind)_\(next)]"
+            }
+            let sentinel = prefix + String(UnicodeScalar(0xF0000 + pending.count)!) + prefix
+            replacements[key] = sentinel
             pending.append((sentinel, label, original, kind))
             return sentinel
         }
