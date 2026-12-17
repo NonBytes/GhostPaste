@@ -1008,7 +1008,16 @@ struct ContentView: View {
             targetID = existingID
             targetName = projects.activeProjectName
         } else {
-            let suggested = projects.activeProjectID == nil ? "Project \(projects.savedProjects.count + 1)" : "\(projects.activeProjectName) Copy"
+            let suggested: String
+            if saveAs {
+                suggested = projects.activeProjectID == nil && projects.activeProjectName == "Untitled Project"
+                    ? "Project \(projects.savedProjects.count + 1)"
+                    : "\(projects.activeProjectName) Copy"
+            } else if projects.activeProjectName != "Untitled Project" {
+                suggested = projects.activeProjectName
+            } else {
+                suggested = "Project \(projects.savedProjects.count + 1)"
+            }
             guard let entered = promptProjectName(title: saveAs ? "Save Project As" : "Save Project", defaultName: suggested) else { return }
             targetID = UUID()
             targetName = entered
