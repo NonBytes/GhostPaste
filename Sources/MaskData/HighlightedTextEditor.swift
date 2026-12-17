@@ -282,6 +282,7 @@ final class MaskingNSTextView: NSTextView {
 final class LineNumberRulerView: NSRulerView {
     private weak var textView: NSTextView?
     private var lastTextLength = -1
+    private var lineStartOffsets: [Int] = [0]
 
     init(scrollView: NSScrollView, textView: NSTextView) {
         self.textView = textView
@@ -290,7 +291,7 @@ final class LineNumberRulerView: NSRulerView {
         self.ruleThickness = 38
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(refresh),
+            selector: #selector(textDidChange),
             name: NSText.didChangeNotification,
             object: textView
         )
@@ -311,24 +312,48 @@ final class LineNumberRulerView: NSRulerView {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
 
-    @objc func refresh() {
-        updateThicknessIfNeeded()
+    @objc private func textDidChange() {
+        refresh(forceRebuild: true)
+    }
+
+    @objc func refresh(forceRebuild: Bool = false) {
+        updateLineCacheIfNeeded(force: forceRebuild)
         needsDisplay = true
     }
 
-    private func updateThicknessIfNeeded() {
+    private func updateLineCacheIfNeeded(force: Bool = false) {
         guard let textView else { return }
         let length = (textView.string as NSString).length
-        guard length != lastTextLength else { return }
+        guard force || length != lastTextLength else { return }
         lastTextLength = length
-        let lineCount = max(1, textView.string.utf16.reduce(into: 1) { count, unit in
-            if unit == 0x0A { count += 1 }
-        })
-        let digits = String(lineCount).count
+        var offsets: [Int] = [0]
+        var idx = 0
+        for unit in textView.string.utf16 {
+            idx += 1
+            if unit == 0x0A {
+                offsets.append(idx)
+            }
+        }
+        lineStartOffsets = offsets
+        let digits = String(max(1, offsets.count)).count
         let desired = max(38, CGFloat(digits) * 8 + 16)
         if abs(ruleThickness - desired) > 0.5 {
             ruleThickness = desired
         }
+    }
+
+    private func startingLineNumber(forUTF16Offset offset: Int) -> Int {
+        var lo = 0
+        var hi = lineStartOffsets.count - 1
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2
+            if lineStartOffsets[mid] <= offset {
+                lo = mid
+            } else {
+                hi = mid - 1
+            }
+        }
+        return lineStartOffsets[lo] == offset ? (lo + 1) : (lo + 2)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -354,16 +379,8 @@ final class LineNumberRulerView: NSRulerView {
 
         let nsString = textView.string as NSString
         let firstChar = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil).location
-        var lineNumber = 1
-        if firstChar > 0 {
-            let limit = min(firstChar, nsString.length)
-            for idx in 0..<limit where nsString.character(at: idx) == 0x0A {
-                lineNumber += 1
-            }
-            if nsString.character(at: limit - 1) != 0x0A {
-                lineNumber += 1
-            }
-        }
+        updateLineCacheIfNeeded()
+        var lineNumber = startingLineNumber(forUTF16Offset: firstChar)
 
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
@@ -462,7 +479,7 @@ struct MaskablePreviewText: NSViewRepresentable {
         scroll.reflectScrolledClipView(scroll.contentView)
         textView.needsDisplay = true
         scroll.contentView.needsDisplay = true
-        (scroll.verticalRulerView as? LineNumberRulerView)?.refresh()
+        (scroll.verticalRulerView as? LineNumberRulerView)?.refresh(forceRebuild: true)
     }
 
     final class Coordinator {
@@ -568,7 +585,7 @@ struct HighlightedTextEditor: NSViewRepresentable {
             editor.selectedRanges = clampedTextSelections(selections, maxLength: (text as NSString).length)
         }
         context.coordinator.highlight(editor)
-        (scroll.verticalRulerView as? LineNumberRulerView)?.refresh()
+        (scroll.verticalRulerView as? LineNumberRulerView)?.refresh(forceRebuild: true)
     }
 
     @MainActor
