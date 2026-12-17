@@ -25,7 +25,11 @@ Offline macOS SwiftUI app to mask customer data and secrets in text, screenshots
 
 ## Download
 
-Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://github.com/NonBytes/GhostPaste/releases), unzip, and move `GhostPaste.app` to Applications (or install via the bundled Homebrew Cask at [`Casks/ghostpaste.rb`](Casks/ghostpaste.rb)).
+Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://github.com/NonBytes/GhostPaste/releases), unzip, and move `GhostPaste.app` to Applications, or install with Homebrew:
+
+```sh
+brew install --cask https://raw.githubusercontent.com/NonBytes/GhostPaste/main/Casks/ghostpaste.rb
+```
 
 > Prebuilt releases are ad-hoc signed (not notarized); approve once in **System Settings → Privacy & Security** if Gatekeeper prompts.
 
@@ -66,23 +70,6 @@ GhostPaste ships with English + Thai OCR and Thai phone/ID patterns out of the b
 2. **Image OCR languages ([`Sources/MaskData/ImageRedaction.swift`](Sources/MaskData/ImageRedaction.swift))** — In `OCRService.makeRequest()`, append your BCP-47 language code (for example `"ja-JP"`, `"ko-KR"`, `"zh-Hans"`, `"de-DE"`) if present in `request.supportedRecognitionLanguages()`. Keep `automaticallyDetectsLanguage = true` for mixed-script screenshots.
 3. **UI translation** — UI labels in `Sources/MaskData/` are currently English strings; add a `Localizable.xcstrings` String Catalog if you want to localize menus and buttons.
 4. **Tests ([`Tests/MaskDataTests/`](Tests/MaskDataTests/))** — Add test cases with synthetic phone/ID samples for your locale and run `swift test` to verify there are no false-positive regressions.
-
-## Roadmap
-
-Implemented in `v1.1.0`:
-
-- **Detection & Format Support**
-  - [x] Thai National ID checksum validation (13-digit checksum to reduce false positives on generic numeric IDs)
-  - [x] Value-only secret masking for JSON, YAML, and SQL dumps (preserving field/column keys)
-- **Text & Unmask UX**
-  - [x] Find (`⌘F`) and Jump to Line (`⌘L`) in Text mode
-  - [x] Unresolved placeholder warning in **Unmask** when an AI reply contains unknown or typoed `[PLACEHOLDER]` tokens
-- **Image Mode UX**
-  - [x] Quick **Auto Name** toggle pill in Image mode
-  - [x] `Delete` / `Backspace` shortcut to remove selected mask boxes and `Space`+drag to pan
-- **CI & Distribution**
-  - [x] GitHub Actions workflow to run `swift test` on PRs and tags
-  - [x] Homebrew Cask (`brew install --cask ghostpaste`)
 
 ## Build & Test
 
