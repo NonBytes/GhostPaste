@@ -736,6 +736,9 @@ struct ContentView: View {
                     masking.update(maskInput)
                 }
             }
+            .onChange(of: session.projectImages.map(\.id)) {
+                markProjectDirty()
+            }
     }
 
     private var mainShell: some View {
@@ -1266,6 +1269,7 @@ struct ContentView: View {
         editedOutput = nil
         excluded.removeAll()
         customPlaceholders.removeAll()
+        cachedProjectPNGs.removeAll()
         session.syncCustomPlaceholders([:])
         copied = false
         projects.projectMappings = []
@@ -1492,11 +1496,13 @@ struct ContentView: View {
         projects.activeProjectPassword = nil
         projects.activeProjectIsEncrypted = false
         projects.isDirty = false
+        cachedProjectPNGs.removeAll()
     }
 
     private func applyProject(_ project: GhostPasteProject, url: URL, password: String?) {
         autosaveTask?.cancel()
         restoringProject = true
+        cachedProjectPNGs.removeAll()
         source = project.textSource
         editedOutput = nil
         excluded = Set(project.excludedIDs)
