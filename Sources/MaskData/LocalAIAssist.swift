@@ -190,22 +190,8 @@ struct LocalAISuggestion: Codable, Equatable, Sendable {
             cleaned = String(cleaned[assistantTag.upperBound...])
         }
 
-        let decoded: [LocalAISuggestion]
-        if let start = cleaned.firstIndex(of: "["),
-           let end = cleaned.lastIndex(of: "]"),
-           start <= end,
-           let data = String(cleaned[start...end]).data(using: .utf8),
-           let array = try? JSONDecoder().decode([LocalAISuggestion].self, from: data) {
-            decoded = array
-        } else if let start = cleaned.firstIndex(of: "{"),
-                  let end = cleaned.lastIndex(of: "}"),
-                  start <= end,
-                  let data = String(cleaned[start...end]).data(using: .utf8),
-                  let single = try? JSONDecoder().decode(LocalAISuggestion.self, from: data) {
-            decoded = [single]
-        } else {
-            return []
-        }
+        let decoded = decodeSuggestionsJSON(from: cleaned)
+        guard !decoded.isEmpty else { return [] }
         var seen: Set<String> = []
         return decoded.compactMap { item in
             let value = item.value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -223,6 +209,44 @@ struct LocalAISuggestion: Codable, Equatable, Sendable {
             let finalLabel = cleanedLabel.isEmpty ? "AI_MASK" : cleanedLabel
             return LocalAISuggestion(value: value, label: finalLabel)
         }
+    }
+
+    nonisolated private static func decodeSuggestionsJSON(from text: String) -> [LocalAISuggestion] {
+        let decoder = JSONDecoder()
+        if let fence = text.range(of: "```json", options: [.backwards, .caseInsensitive]) {
+            let afterFence = String(text[fence.upperBound...])
+            let body = afterFence.components(separatedBy: "```").first ?? afterFence
+            if let found = decodeFirstArrayOrObject(in: body, using: decoder) {
+                return found
+            }
+        }
+        return decodeFirstArrayOrObject(in: text, using: decoder) ?? []
+    }
+
+    nonisolated private static func decodeFirstArrayOrObject(in text: String, using decoder: JSONDecoder) -> [LocalAISuggestion]? {
+        if let end = text.lastIndex(of: "]") {
+            var idx = text.startIndex
+            while idx <= end {
+                if text[idx] == "[",
+                   let data = String(text[idx...end]).data(using: .utf8),
+                   let array = try? decoder.decode([LocalAISuggestion].self, from: data) {
+                    return array
+                }
+                idx = text.index(after: idx)
+            }
+        }
+        if let end = text.lastIndex(of: "}") {
+            var idx = text.startIndex
+            while idx <= end {
+                if text[idx] == "{",
+                   let data = String(text[idx...end]).data(using: .utf8),
+                   let single = try? decoder.decode(LocalAISuggestion.self, from: data) {
+                    return [single]
+                }
+                idx = text.index(after: idx)
+            }
+        }
+        return nil
     }
 }
 

@@ -283,4 +283,20 @@ import Testing
         LocalAISuggestion(value: "Somchai", label: "CUSTOMER_NAME"),
         LocalAISuggestion(value: "4499", label: "DOOR_PIN")
     ])
+
+    let echoedPromptOutput = """
+    > Customer Somchai has [SECRET_1] and door pin 4499 on [IP_1].
+    ```json
+    [
+      {"value": "Somchai", "label": "CUSTOMER_NAME"},
+      {"value": "4499", "label": "DOOR_PIN"}
+    ]
+    ```
+    [ Prompt: 5604.6 t/s | Generation: 343.0 t/s ]
+    """
+    let parsedEchoed = LocalAIManager.parseSuggestions(from: echoedPromptOutput, sourceText: source)
+    #expect(parsedEchoed == [
+        LocalAISuggestion(value: "Somchai", label: "CUSTOMER_NAME"),
+        LocalAISuggestion(value: "4499", label: "DOOR_PIN")
+    ])
 }
