@@ -569,7 +569,6 @@ struct ContentView: View {
     @State private var regexWindow: NSWindow?
     @State private var settingsWindow: NSWindow?
     @State private var textWindow: NSWindow?
-    @State private var unmaskWindow: NSWindow?
     @State private var editedOutput: String?
     @State private var copied = false
     @State private var clipboardChange: Int?
@@ -587,7 +586,7 @@ struct ContentView: View {
         .init(source: source, custom: prefs.custom, automatic: prefs.automatic, excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames)
     }
 
-    @State private var imageMode = false
+    @State private var mode: WorkspaceMode = .text
     @State private var session = ImageSession()
     @State private var scrollSync = ScrollSyncCoordinator()
     @AppStorage("syncTextScroll") private var syncTextScroll = true
@@ -618,12 +617,23 @@ struct ContentView: View {
                 .background(Theme.blue.opacity(0.08))
                 .overlay(Rectangle().frame(height: 1).foregroundStyle(Theme.border), alignment: .bottom)
             }
-            if imageMode {
-                ImageWorkspace(session: session, imageMode: $imageMode, detectNames: $prefs.detectNames,
+            switch mode {
+            case .image:
+                ImageWorkspace(session: session, mode: $mode, detectNames: $prefs.detectNames,
                                custom: prefs.custom, rules: prefs.regexRules,
-                               words: openWordsWindow, regex: openRegexWindow, unmaskReply: openUnmaskReplyWindow)
-            } else {
+                               words: openWordsWindow, regex: openRegexWindow)
+            case .text:
                 textWorkspace
+            case .unmask:
+                UnmaskReplyView(mode: $mode, prefs: prefs) {
+                    let textMappings = result.replacements
+                        .filter(\.isMasked)
+                        .map { UnmaskMapping(placeholder: $0.replacement, original: $0.original) }
+                    let imageMappings = session.boxes
+                        .filter { $0.enabled && !$0.label.isEmpty && !$0.originalText.isEmpty }
+                        .map { UnmaskMapping(placeholder: $0.label, original: $0.originalText) }
+                    return textMappings.isEmpty ? (imageMappings.isEmpty ? prefs.lastUnmaskMappings : imageMappings) : textMappings
+                }
             }
         }.background(Theme.background)
         .onAppear {
@@ -631,14 +641,14 @@ struct ContentView: View {
             scrollSync.isEnabled = syncTextScroll
             let files = RedactLensAppDelegate.consumePendingURLs()
             if !files.isEmpty {
-                imageMode = true
+                mode = .image
                 session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .redactLensOpenFiles)) { _ in
             let files = RedactLensAppDelegate.consumePendingURLs()
             guard !files.isEmpty else { return }
-            imageMode = true
+            mode = .image
             session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
             NSApplication.shared.activate(ignoringOtherApps: true)
         }
@@ -651,7 +661,7 @@ struct ContentView: View {
                     await Task.yield()
                     let files = RedactLensAppDelegate.consumePendingURLs()
                     guard !files.isEmpty else { return }
-                    imageMode = true
+                    mode = .image
                     session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
                     NSApplication.shared.activate(ignoringOtherApps: true)
                 }
@@ -660,7 +670,7 @@ struct ContentView: View {
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
             guard !files.isEmpty else { return false }
-            imageMode = true
+            mode = .image
             session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
             return true
         }
@@ -677,9 +687,13 @@ struct ContentView: View {
         .onChange(of: prefs.detectNames) {
             session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
         }
-        .onChange(of: imageMode) {
-            if imageMode { MenuActions.shared.textActions = nil }
-            else { MenuActions.shared.imageActions = nil }
+        .onChange(of: mode) { oldMode, newMode in
+            if newMode != .text { MenuActions.shared.textActions = nil }
+            if newMode != .image { MenuActions.shared.imageActions = nil }
+            if newMode == .unmask {
+                let mappings = mappingsForMode(oldMode)
+                if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
+            }
         }
     }
 
@@ -690,7 +704,7 @@ struct ContentView: View {
             canCopyForAI: !source.isEmpty && masking.isCurrent(maskInput))
         return HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 20) {
-            WorkspaceHeader(imageMode: $imageMode)
+            WorkspaceHeader(mode: $mode)
 
 
             WorkspaceSummaryBar(
@@ -792,8 +806,6 @@ struct ContentView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing: 10) {
-                Button("Unmask Reply…", systemImage: "arrow.uturn.backward.circle", action: openUnmaskReplyWindow)
-                .buttonStyle(ActionButtonStyle())
                 Button("Clear data", systemImage: "trash", role: .destructive) {
                     session.clear()
                     source = ""
@@ -846,44 +858,23 @@ struct ContentView: View {
         NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
         clipboardChange = NSPasteboard.general.changeCount
         copied = true
-        let mappings = currentUnmaskMappings
+        let mappings = mappingsForMode(.text)
         if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
     }
 
-    private var currentUnmaskMappings: [UnmaskMapping] {
-        if imageMode {
+    private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
+        switch targetMode {
+        case .image:
             return session.boxes
                 .filter { $0.enabled && !$0.label.isEmpty && !$0.originalText.isEmpty }
                 .map { UnmaskMapping(placeholder: $0.label, original: $0.originalText) }
+        case .text:
+            return result.replacements
+                .filter(\.isMasked)
+                .map { UnmaskMapping(placeholder: $0.replacement, original: $0.original) }
+        case .unmask:
+            return prefs.lastUnmaskMappings
         }
-        return result.replacements
-            .filter(\.isMasked)
-            .map { UnmaskMapping(placeholder: $0.replacement, original: $0.original) }
-    }
-
-    private func openUnmaskReplyWindow() {
-        let mappings = currentUnmaskMappings
-        if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
-        if let unmaskWindow {
-            unmaskWindow.makeKeyAndOrderFront(nil)
-            return
-        }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 600),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                              backing: .buffered, defer: false)
-        window.title = "Unmask AI Reply"
-        window.isReleasedWhenClosed = false
-        window.contentMinSize = NSSize(width: 640, height: 500)
-        window.contentViewController = NSHostingController(rootView:
-            UnmaskReplyView(prefs: prefs) {
-                let current = currentUnmaskMappings
-                return current.isEmpty ? prefs.lastUnmaskMappings : current
-            }
-            .preferredColorScheme(.light)
-        )
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        unmaskWindow = window
     }
 
     private func openTextWindow() {
@@ -1321,8 +1312,22 @@ struct WorkspaceSummaryBar<TrailingValue: View>: View {
     }
 }
 
+enum WorkspaceMode: String, CaseIterable, Sendable {
+    case text = "Text"
+    case image = "Image"
+    case unmask = "Unmask"
+}
+
 struct WorkspaceHeader: View {
-    @Binding var imageMode: Bool
+    @Binding var mode: WorkspaceMode
+
+    private var subtitle: String {
+        switch mode {
+        case .text: "Prepare text before sending it to AI"
+        case .image: "Prepare screenshots before sending them to AI"
+        case .unmask: "Restore placeholders in an AI reply locally"
+        }
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -1330,13 +1335,14 @@ struct WorkspaceHeader: View {
                 .frame(width: 48, height: 48).accessibilityLabel("GhostPaste")
             VStack(alignment: .leading, spacing: 3) {
                 Text("GhostPaste").font(.title.bold())
-                Text(imageMode ? "Prepare screenshots before sending them to AI" : "Prepare text before sending it to AI")
+                Text(subtitle)
                     .foregroundStyle(.secondary).font(.callout)
             }
             Spacer(minLength: 12)
             HStack(spacing: 4) {
-                modeButton("Text", symbol: "text.alignleft", image: false)
-                modeButton("Image", symbol: "photo", image: true)
+                modeButton("Text", symbol: "text.alignleft", target: .text)
+                modeButton("Image", symbol: "photo", target: .image)
+                modeButton("Unmask", symbol: "arrow.uturn.backward.circle", target: .unmask)
             }.padding(4).background(.white, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border.opacity(0.7)))
             Button { MenuActions.shared.sharedActions?.openSettings() } label: {
@@ -1353,14 +1359,14 @@ struct WorkspaceHeader: View {
         }
     }
 
-    private func modeButton(_ title: String, symbol: String, image: Bool) -> some View {
-        Button { imageMode = image } label: {
+    private func modeButton(_ title: String, symbol: String, target: WorkspaceMode) -> some View {
+        Button { mode = target } label: {
             Label(title, systemImage: symbol).font(.system(size: 13, weight: .semibold))
                 .frame(width: 94, height: 32)
-                .foregroundStyle(imageMode == image ? .white : Theme.blue)
-                .background(imageMode == image ? Theme.blue : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(mode == target ? .white : Theme.blue)
+                .background(mode == target ? Theme.blue : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain)
-            .accessibilityAddTraits(imageMode == image ? .isSelected : [])
+            .accessibilityAddTraits(mode == target ? .isSelected : [])
     }
 }

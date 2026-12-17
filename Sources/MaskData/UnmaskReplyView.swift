@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct UnmaskReplyView: View {
+    @Binding var mode: WorkspaceMode
     @Bindable var prefs: AppPreferences
     let resolveMappings: @MainActor () -> [UnmaskMapping]
 
@@ -18,15 +19,30 @@ struct UnmaskReplyView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
-            inputCard
-            outputCard
+        VStack(alignment: .leading, spacing: 20) {
+            WorkspaceHeader(mode: $mode)
+            WorkspaceSummaryBar(
+                originalTitle: "Active mappings",
+                originalValue: "\(activeMappings.count) placeholder\(activeMappings.count == 1 ? "" : "s")",
+                maskedTitle: "Matched in reply",
+                maskedValue: "\(result.restoredCount) restored",
+                trailingTitle: "Restoration"
+            ) {
+                Text("Local in-memory")
+                    .font(.title3.bold())
+                    .foregroundStyle(.white)
+            }
+
+            HStack(spacing: 16) {
+                inputColumn
+                outputColumn
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
             footer
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.background)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if replyInput.isEmpty,
                let clip = NSPasteboard.general.string(forType: .string),
@@ -38,31 +54,10 @@ struct UnmaskReplyView: View {
         .onChange(of: replyInput) { copied = false }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Unmask AI Reply")
-                    .font(.title3.bold())
-                Text("Paste an AI reply containing placeholders like [SECRET_1] or [URL_1] to restore original values locally.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            let count = activeMappings.count
-            Text("\(count) placeholder\(count == 1 ? "" : "s") ready")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(count > 0 ? Theme.blue : .secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background((count > 0 ? Theme.blue : Color.secondary).opacity(0.12), in: Capsule())
-        }
-    }
-
-    private var inputCard: some View {
+    private var inputColumn: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("AI reply (with placeholders)")
-                    .font(.headline)
+                Text("AI reply (with placeholders)").font(.headline)
                 Spacer()
                 Button("Paste from clipboard", systemImage: "doc.on.clipboard") {
                     if let text = NSPasteboard.general.string(forType: .string) {
@@ -70,33 +65,26 @@ struct UnmaskReplyView: View {
                     }
                 }
                 .buttonStyle(ActionButtonStyle())
-                Button("Clear", systemImage: "xmark.circle") {
-                    replyInput = ""
-                }
-                .buttonStyle(ActionButtonStyle())
-                .disabled(replyInput.isEmpty)
             }
             TextEditor(text: $replyInput)
                 .font(.system(size: 13, design: .monospaced))
                 .scrollContentBackground(.hidden)
-                .padding(8)
-                .frame(minHeight: 160, maxHeight: .infinity)
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.75)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var outputCard: some View {
+    private var outputColumn: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Restored output")
-                    .font(.headline)
+                Text("Restored output").font(.headline)
                 Spacer()
                 if !replyInput.isEmpty {
                     let restored = result.restoredCount
-                    Text(restored > 0
-                         ? "Restored \(restored) placeholder\(restored == 1 ? "" : "s")"
-                         : "No placeholders matched")
+                    Text(restored > 0 ? "\(restored) restored" : "0 matched")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(restored > 0 ? Theme.blue : .secondary)
                         .padding(.horizontal, 9)
@@ -105,17 +93,18 @@ struct UnmaskReplyView: View {
                 }
             }
             ScrollView {
-                Text(result.text.isEmpty ? "Restored text will appear here." : result.text)
+                Text(result.text.isEmpty ? "Paste an AI reply on the left to restore [SECRET_1], [EMAIL_1], [URL_1], etc." : result.text)
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(result.text.isEmpty ? .secondary : .primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
-                    .padding(10)
+                    .padding(12)
             }
-            .frame(minHeight: 160, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.75)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var footer: some View {
@@ -124,14 +113,23 @@ struct UnmaskReplyView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
             Spacer()
-            Button(copied ? "Copied" : "Copy restored", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(result.text, forType: .string)
-                copied = true
+            HStack(spacing: 10) {
+                Button("Clear", systemImage: "trash", role: .destructive) {
+                    replyInput = ""
+                    copied = false
+                }
+                .buttonStyle(ActionButtonStyle())
+                .disabled(replyInput.isEmpty)
+
+                Button(copied ? "Copied" : "Copy restored", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(result.text, forType: .string)
+                    copied = true
+                }
+                .buttonStyle(ActionButtonStyle(primary: true))
+                .keyboardShortcut("c")
+                .disabled(result.text.isEmpty)
             }
-            .buttonStyle(ActionButtonStyle(primary: true))
-            .keyboardShortcut("c")
-            .disabled(result.text.isEmpty)
         }
     }
 }

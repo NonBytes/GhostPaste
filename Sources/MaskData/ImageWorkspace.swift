@@ -623,13 +623,12 @@ struct ImageNotice: Equatable {
 
 struct ImageWorkspace: View {
     @Bindable var session: ImageSession
-    @Binding var imageMode: Bool
+    @Binding var mode: WorkspaceMode
     @Binding var detectNames: Bool
     let custom: String
     let rules: [RegexRule]
     let words: () -> Void
     let regex: () -> Void
-    let unmaskReply: () -> Void
     @GestureState private var draft: CGRect?
     @GestureState private var resizeAnchor: ResizeAnchor?
     @GestureState private var moveAnchor: MoveAnchor?
@@ -657,7 +656,7 @@ struct ImageWorkspace: View {
     private var workspace: some View {
         HStack(alignment: .top, spacing: 20) {
             VStack(alignment: .leading, spacing: 20) {
-                WorkspaceHeader(imageMode: $imageMode)
+                WorkspaceHeader(mode: $mode)
                 WorkspaceSummaryBar(
                     originalTitle: "Original image", originalValue: session.image.map { "\($0.width) × \($0.height) pixels" } ?? "No image",
                     maskedTitle: "Masked areas", maskedValue: "\(session.boxes.filter { $0.enabled }.count) areas",
@@ -773,7 +772,6 @@ struct ImageWorkspace: View {
                     Label("Review before sending. OCR may miss sensitive data.", systemImage: "eye")
                         .font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Unmask Reply…", systemImage: "arrow.uturn.backward.circle", action: unmaskReply)
                     Button("Clear image", systemImage: "trash", role: .destructive) { session.clear() }
                     Button("Export PNG") { session.export(copy: false) }
                         .disabled(!ready)
