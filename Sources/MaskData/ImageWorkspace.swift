@@ -816,22 +816,46 @@ struct ImageWorkspace: View {
     @State private var targeted = false
     @State private var selected: UUID?
     @State private var showingAreasTable = false
-    var body: some View {
+    private struct ImageActionFlags: Equatable {
+        let canUndo: Bool
+        let canRedo: Bool
+        let canRescan: Bool
+        let canExport: Bool
+    }
+
+    private var imageActionFlags: ImageActionFlags {
+        ImageActionFlags(
+            canUndo: session.canUndo && !session.busy,
+            canRedo: session.canRedo && !session.busy,
+            canRescan: session.image != nil && !session.busy && !session.loading,
+            canExport: ready
+        )
+    }
+
+    private func syncImageMenuActions() {
+        let flags = imageActionFlags
         MenuActions.shared.imageActions = ImageActions(
             open: openPanel,
             paste: pasteImage,
             fit: { session.zoom = 1 },
             undo: { session.undo() },
-            canUndo: session.canUndo && !session.busy,
+            canUndo: flags.canUndo,
             redo: { session.redo() },
-            canRedo: session.canRedo && !session.busy,
+            canRedo: flags.canRedo,
             rescan: { session.scan(custom, rules, detectNames: detectNames, forceOCR: true) },
-            canRescan: session.image != nil && !session.busy && !session.loading,
+            canRescan: flags.canRescan,
             exportPNG: { session.export(copy: false) },
-            canExport: ready,
+            canExport: flags.canExport,
             copyForAI: { session.export(copy: true) },
-            canCopyForAI: ready)
-        return workspace
+            canCopyForAI: flags.canExport
+        )
+    }
+
+    var body: some View {
+        workspace
+            .onAppear { syncImageMenuActions() }
+            .onChange(of: imageActionFlags) { syncImageMenuActions() }
+            .onDisappear { MenuActions.shared.imageActions = nil }
     }
 
     private var workspace: some View {

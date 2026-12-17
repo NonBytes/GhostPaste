@@ -703,12 +703,14 @@ struct ContentView: View {
     @State private var jumpLineText = ""
 
     var body: some View {
-        MenuActions.shared.sharedActions = SharedActions(
-            manageWords: openWordsWindow,
-            regexRules: openRegexWindow,
-            openSettings: openSettingsWindow
-        )
-        return mainShell
+        mainShell
+            .onAppear {
+                MenuActions.shared.sharedActions = SharedActions(
+                    manageWords: openWordsWindow,
+                    regexRules: openRegexWindow,
+                    openSettings: openSettingsWindow
+                )
+            }
             .onChange(of: syncTextScroll) { scrollSync.isEnabled = syncTextScroll }
             .onChange(of: source) { oldValue, newValue in
                 if oldValue.isEmpty && !newValue.isEmpty {
@@ -944,12 +946,20 @@ struct ContentView: View {
         }
     }
 
-    private var textWorkspace: some View {
+    private var canCopyTextForAI: Bool {
+        !source.isEmpty && masking.isCurrent(maskInput)
+    }
+
+    private func syncTextMenuActions() {
         MenuActions.shared.textActions = TextActions(
             paste: pasteFromClipboard,
             copyForAI: copyTextForAI,
-            canCopyForAI: !source.isEmpty && masking.isCurrent(maskInput))
-        return HStack(alignment: .top, spacing: 20) {
+            canCopyForAI: canCopyTextForAI
+        )
+    }
+
+    private var textWorkspace: some View {
+        HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 20) {
             WorkspaceHeader(mode: $mode)
 
@@ -1154,6 +1164,9 @@ struct ContentView: View {
             .frame(maxHeight: .infinity)
         }
         .padding(24)
+        .onAppear { syncTextMenuActions() }
+        .onChange(of: canCopyTextForAI) { syncTextMenuActions() }
+        .onDisappear { MenuActions.shared.textActions = nil }
         .background {
             Group {
                 Button("") {
