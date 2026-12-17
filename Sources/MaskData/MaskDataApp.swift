@@ -2106,7 +2106,7 @@ struct ComparisonView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                let filtered = Array(replacements.enumerated()).filter { _, entry in
+                let filtered = replacements.enumerated().filter { _, entry in
                     matchesSidebarSearch(searchText, in: entry.replacement, entry.kind, entry.original)
                 }
                 if filtered.isEmpty {
