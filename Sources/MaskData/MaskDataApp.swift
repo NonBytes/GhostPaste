@@ -981,7 +981,9 @@ struct ContentView: View {
                 }
 
             if showTextFind || showJumpToLine {
-                HStack(spacing: 10) {
+                HStack {
+                    Spacer()
+                    HStack(spacing: 10) {
                     if showTextFind {
                         SearchField(prompt: "Find in text…", text: $textFindQuery)
                             .frame(maxWidth: 260)
@@ -1007,7 +1009,6 @@ struct ContentView: View {
                         Button("Go", action: submitJumpToLine)
                             .buttonStyle(ActionButtonStyle())
                     }
-                    Spacer()
                     Button {
                         showTextFind = false
                         showJumpToLine = false
@@ -1021,6 +1022,7 @@ struct ContentView: View {
                 .padding(.vertical, 6)
                 .background(.white, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
+                }
             }
 
             HStack(alignment: .top, spacing: 18) {
