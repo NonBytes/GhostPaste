@@ -1043,6 +1043,23 @@ struct ContentView: View {
                             .font(.caption.weight(.semibold)).foregroundStyle(Theme.blue)
                             .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(Theme.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
+                        Button {
+                            showTextFind.toggle()
+                            if !showTextFind { textFindQuery = "" }
+                        } label: {
+                            Label("Find", systemImage: "magnifyingglass")
+                        }
+                        .buttonStyle(ActionButtonStyle(selected: showTextFind))
+                        .disabled(source.isEmpty)
+                        .help("Find in text (⌘F)")
+                        Button {
+                            showJumpToLine.toggle()
+                        } label: {
+                            Label("Line", systemImage: "number")
+                        }
+                        .buttonStyle(ActionButtonStyle(selected: showJumpToLine))
+                        .disabled(source.isEmpty)
+                        .help("Jump to line (⌘L)")
                         Button { openTextWindow() } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                         }
