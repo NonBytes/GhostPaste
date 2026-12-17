@@ -2,6 +2,13 @@
 
 <img src="Assets/readme-preview.png" alt="RedactLens Image mode" width="900">
 
+<details>
+<summary>Text mode preview</summary>
+
+<img src="Assets/readme-text-preview.png" alt="RedactLens Text mode" width="900">
+
+</details>
+
 Offline macOS SwiftUI app to mask customer data and secrets in text, screenshots, and PDFs before sharing with an AI agent.
 
 ## Features
