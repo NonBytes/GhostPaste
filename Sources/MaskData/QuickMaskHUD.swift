@@ -21,11 +21,12 @@ final class QuickMaskHUD {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: Capsule())
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.96), in: Capsule())
         .overlay(Capsule().stroke(Color.primary.opacity(0.12)))
-        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
 
         let hosting = NSHostingView(rootView: content)
+        hosting.wantsLayer = true
+        hosting.layer?.backgroundColor = NSColor.clear.cgColor
         let size = hosting.fittingSize
         let screenFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
         let origin = NSPoint(
@@ -43,7 +44,7 @@ final class QuickMaskHUD {
         newPanel.level = .statusBar
         newPanel.backgroundColor = .clear
         newPanel.isOpaque = false
-        newPanel.hasShadow = false
+        newPanel.hasShadow = true
         newPanel.ignoresMouseEvents = true
         newPanel.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
         newPanel.contentView = hosting

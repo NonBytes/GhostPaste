@@ -820,7 +820,9 @@ struct ContentView: View {
                 customPlaceholders: customPlaceholders,
                 isPlaceholderInUse: isPlaceholderInUse,
                 onRenamePlaceholder: renamePlaceholder,
-                onResetPlaceholder: resetPlaceholder
+                onResetPlaceholder: resetPlaceholder,
+                showAIAssist: prefs.localAIAssist,
+                onAIAssist: runImageLocalAIAssist
             )
         case .text:
             textWorkspace
@@ -982,14 +984,11 @@ struct ContentView: View {
                         .help("Expand and edit text")
                         .accessibilityLabel("Expand and edit text")
                         if prefs.localAIAssist {
-                            Button {
-                                runLocalAIAssist()
-                            } label: {
-                                Label(LocalAIManager.shared.isScanning ? "Scanning…" : "AI Assist", systemImage: "sparkles")
-                            }
-                            .buttonStyle(ActionButtonStyle())
-                            .disabled(!LocalAIManager.shared.isReady || LocalAIManager.shared.isScanning || source.isEmpty)
-                            .help(LocalAIManager.shared.isReady ? "Scan with local Qwen2.5-0.5B for missed sensitive values" : "Download Qwen2.5-0.5B in Settings first")
+                            AIAssistButton(
+                                isDisabled: source.isEmpty,
+                                readyHelp: "Scan with local Qwen2.5-0.5B for missed sensitive values",
+                                action: runLocalAIAssist
+                            )
                         }
                     }.frame(height: 36)
                     MaskablePreviewText(result: result, editedOutput: editedOutput, scrollSync: scrollSync, syncRole: .right, onMaskSelection: { selected in
@@ -1523,9 +1522,49 @@ struct ContentView: View {
     }
 
     private func runLocalAIAssist() {
-        let maskedSnapshot = result.text
         let sourceSnapshot = source
-        let customRenameCandidates = result.replacements.filter {
+        runLocalAIAssist(
+            maskedSnapshot: result.text,
+            sourceSnapshot: sourceSnapshot,
+            replacements: result.replacements,
+            isStillCurrent: { source == sourceSnapshot },
+            onApply: { masking.update(maskInput) }
+        )
+    }
+
+    private func runImageLocalAIAssist() {
+        let ocrSnapshot = session.ocrText
+        guard !ocrSnapshot.isEmpty else { return }
+        let maskResult = Masker.mask(
+            ocrSnapshot,
+            custom: prefs.custom,
+            automatic: true,
+            regexRules: prefs.regexRules,
+            detectNames: prefs.detectNames,
+            reservedPlaceholders: session.reservedPlaceholders,
+            customPlaceholders: customPlaceholders,
+            smartNaming: prefs.smartPlaceholderNaming
+        )
+        runLocalAIAssist(
+            maskedSnapshot: maskResult.text,
+            sourceSnapshot: ocrSnapshot,
+            replacements: maskResult.replacements,
+            isStillCurrent: { session.ocrText == ocrSnapshot },
+            onApply: {
+                session.syncCustomPlaceholders(customPlaceholders)
+                session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+            }
+        )
+    }
+
+    private func runLocalAIAssist(
+        maskedSnapshot: String,
+        sourceSnapshot: String,
+        replacements: [MaskReplacement],
+        isStillCurrent: @escaping @MainActor () -> Bool,
+        onApply: @escaping @MainActor () -> Void
+    ) {
+        let customRenameCandidates = replacements.filter {
             ($0.kind == "CUSTOM" || $0.kind == "SECRET" || $0.kind == "NUMBER")
                 && customPlaceholders[$0.original] == nil
         }
@@ -1534,7 +1573,7 @@ struct ContentView: View {
                 in: maskedSnapshot,
                 originalSource: sourceSnapshot
             )
-            guard source == sourceSnapshot else { return }
+            guard isStillCurrent() else { return }
 
             var addedCount = 0
             if !suggestions.isEmpty {
@@ -1556,7 +1595,7 @@ struct ContentView: View {
                     for: customRenameCandidates.map(\.replacement),
                     in: maskedSnapshot
                 )
-                guard source == sourceSnapshot else { return }
+                guard isStillCurrent() else { return }
                 for candidate in customRenameCandidates {
                     if let suggestedLabel = renameMap[candidate.replacement],
                        let normalized = Masker.normalizedCustomPlaceholder(suggestedLabel),
@@ -1569,7 +1608,7 @@ struct ContentView: View {
             }
 
             if addedCount > 0 || renamedCount > 0 {
-                masking.update(maskInput)
+                onApply()
                 markProjectDirty()
                 var parts: [String] = []
                 if addedCount > 0 { parts.append("masked \(addedCount)") }
@@ -1838,6 +1877,22 @@ struct SearchField: View {
         .padding(.vertical, 6)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border, lineWidth: 1))
+    }
+}
+
+struct AIAssistButton: View {
+    let isDisabled: Bool
+    let readyHelp: String
+    let action: () -> Void
+    private var ai = LocalAIManager.shared
+
+    var body: some View {
+        Button(action: action) {
+            Label(ai.isScanning ? "Scanning…" : "AI Assist", systemImage: "sparkles")
+        }
+        .buttonStyle(ActionButtonStyle())
+        .disabled(!ai.isReady || ai.isScanning || isDisabled)
+        .help(ai.isReady ? readyHelp : "Download Qwen2.5-0.5B in Settings first")
     }
 }
 

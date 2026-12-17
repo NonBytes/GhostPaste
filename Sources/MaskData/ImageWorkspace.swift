@@ -41,6 +41,7 @@ struct ImageNotice: Equatable {
     private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var previewRendering = false
     private var ocrCache: [OCRLine]?
+    var ocrText: String { ocrCache?.map(\.text).joined(separator: "\n") ?? "" }
     private var latestCustom = ""
     private var latestRules: [RegexRule] = []
     private var latestDetectNames = false
@@ -806,6 +807,8 @@ struct ImageWorkspace: View {
     var isPlaceholderInUse: (String, String) -> Bool = { _, _ in false }
     var onRenamePlaceholder: (String, String, String) -> Void = { _, _, _ in }
     var onResetPlaceholder: (String, String) -> Void = { _, _ in }
+    var showAIAssist: Bool = false
+    var onAIAssist: () -> Void = {}
     @GestureState private var draft: CGRect?
     @GestureState private var resizeAnchor: ResizeAnchor?
     @GestureState private var moveAnchor: MoveAnchor?
@@ -876,6 +879,13 @@ struct ImageWorkspace: View {
                         if session.image != nil {
                             Button("Add Image", systemImage: "plus.rectangle.on.rectangle", action: addImageFromPanel)
                                 .help("Add another screenshot to this project")
+                        }
+                        if showAIAssist {
+                            AIAssistButton(
+                                isDisabled: session.ocrText.isEmpty || session.busy,
+                                readyHelp: "Scan OCR text with local Qwen2.5-0.5B for missed sensitive values",
+                                action: onAIAssist
+                            )
                         }
                     }.frame(height: 36)
                     if session.projectImages.count > 1 {
