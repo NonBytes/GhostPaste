@@ -362,7 +362,8 @@ struct ImageNotice: Equatable {
                     job.lines.detectedBoxes(custom: job.custom, rules: job.rules, detectNames: job.detectNames, reservedPlaceholders: reserved)
                 }.value
                 guard job.token == matchGeneration else { continue }
-                boxes = found + boxes.filter { $0.label == "Manual" }
+                let synced = RedactionBox.synchronizedLabels(for: found, reservedPlaceholders: reservedPlaceholders)
+                boxes = synced + boxes.filter { $0.label == "Manual" }
             }
             matching = false
             matchWorker = nil

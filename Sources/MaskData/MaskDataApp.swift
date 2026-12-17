@@ -638,6 +638,7 @@ struct ContentView: View {
             let files = RedactLensAppDelegate.consumePendingURLs()
             if !files.isEmpty {
                 mode = .image
+                session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
                 session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
             }
         }
@@ -645,6 +646,7 @@ struct ContentView: View {
             let files = RedactLensAppDelegate.consumePendingURLs()
             guard !files.isEmpty else { return }
             mode = .image
+            session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
             session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
             NSApplication.shared.activate(ignoringOtherApps: true)
         }
@@ -658,6 +660,7 @@ struct ContentView: View {
                     let files = RedactLensAppDelegate.consumePendingURLs()
                     guard !files.isEmpty else { return }
                     mode = .image
+                    session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
                     session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
                     NSApplication.shared.activate(ignoringOtherApps: true)
                 }
@@ -667,6 +670,7 @@ struct ContentView: View {
             let files = urls.filter(\.isFileURL)
             guard !files.isEmpty else { return false }
             mode = .image
+            session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
             session.loadFiles(files, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
             return true
         }
@@ -696,6 +700,11 @@ struct ContentView: View {
         .onChange(of: result.replacements.map(\.id)) {
             if mode != .image {
                 session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
+            }
+        }
+        .onChange(of: session.boxes) {
+            if mode != .text {
+                masking.update(maskInput)
             }
         }
     }
