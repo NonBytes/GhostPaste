@@ -247,6 +247,7 @@ struct MaskablePreviewText: NSViewRepresentable {
         textView.isEditable = false
         textView.isSelectable = true
         textView.drawsBackground = false
+        textView.layoutManager?.allowsNonContiguousLayout = false
         scrollSync?.attach(scroll, role: syncRole)
         return scroll
     }
@@ -261,8 +262,19 @@ struct MaskablePreviewText: NSViewRepresentable {
         context.coordinator.lastKey = key
         let next = buildAttributedString()
         let selections = textView.selectedRanges
-        textView.textStorage?.setAttributedString(next)
+        if let storage = textView.textStorage {
+            storage.beginEditing()
+            storage.setAttributedString(next)
+            storage.endEditing()
+        }
+        if let layoutManager = textView.layoutManager, let textContainer = textView.textContainer {
+            layoutManager.ensureLayout(for: textContainer)
+        }
+        textView.sizeToFit()
         textView.selectedRanges = clampedTextSelections(selections, maxLength: next.length)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        textView.needsDisplay = true
+        scroll.contentView.needsDisplay = true
     }
 
     final class Coordinator {
