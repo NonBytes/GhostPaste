@@ -1431,6 +1431,8 @@ struct ComparisonView: View {
             Divider()
             Label("Unmasked values are copied as their original text", systemImage: "info.circle")
                 .font(.caption).foregroundStyle(.secondary)
+            Text("Skipped numbers stay reserved in Unmask until Clear data or New Project.")
+                .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(20)
         .background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))

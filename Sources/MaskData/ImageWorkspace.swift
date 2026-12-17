@@ -926,6 +926,8 @@ struct ImageWorkspace: View {
                 coordinate("Width", index, \.size.width, 0.001...max(0.001, 1-session.boxes[index].rect.minX))
                 coordinate("Height", index, \.size.height, 0.001...max(0.001, 1-session.boxes[index].rect.minY))
             }
+            Text("Skipped numbers stay reserved in Unmask until Clear data or New Project.")
+                .font(.caption2).foregroundStyle(.secondary)
         }.padding(20).frame(maxHeight: .infinity).background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.7)))
     }
