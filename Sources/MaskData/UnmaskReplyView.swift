@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct UnmaskReplyView: View {
+    @Environment(ProjectCoordinator.self) private var projects
     @Binding var mode: WorkspaceMode
     @Bindable var prefs: AppPreferences
     let resolveMappings: @MainActor () -> [UnmaskMapping]
@@ -11,7 +12,7 @@ struct UnmaskReplyView: View {
 
     private var activeMappings: [UnmaskMapping] {
         let resolved = resolveMappings()
-        let base = resolved.isEmpty ? prefs.lastUnmaskMappings : resolved
+        let base = resolved.isEmpty ? projects.projectMappings : resolved
         return base.sorted { $0.placeholder.localizedStandardCompare($1.placeholder) == .orderedAscending }
     }
 
@@ -266,9 +267,10 @@ struct UnmaskReplyView: View {
               let data = try? Data(contentsOf: url),
               let imported = try? RulesStore.importUnmaskMappings(from: data),
               !imported.isEmpty else { return }
-        var seen = Set(prefs.lastUnmaskMappings.map(\.placeholder))
+        var seen = Set(projects.projectMappings.map(\.placeholder))
         for item in imported where seen.insert(item.placeholder).inserted {
-            prefs.lastUnmaskMappings.append(item)
+            projects.projectMappings.append(item)
         }
+        projects.isDirty = true
     }
 }

@@ -731,7 +731,7 @@ struct ContentView: View {
             masking.update(maskInput)
         } else if newMode == .unmask {
             let mappings = combinedWorkspaceMappings()
-            if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
+            if !mappings.isEmpty { projects.projectMappings = mappings }
         }
     }
 
@@ -908,7 +908,7 @@ struct ContentView: View {
                     editedOutput = nil
                     excluded.removeAll()
                     copied = false
-                    prefs.lastUnmaskMappings = []
+                    projects.projectMappings = []
                     if NSPasteboard.general.changeCount == clipboardChange {
                         NSPasteboard.general.clearContents()
                     }
@@ -961,7 +961,7 @@ struct ContentView: View {
     private func commitModeMappings(_ sourceMode: WorkspaceMode) {
         let additions = mappingsForMode(sourceMode)
         guard !additions.isEmpty else { return }
-        prefs.lastUnmaskMappings = mergeMappings(prefs.lastUnmaskMappings, adding: additions)
+        projects.projectMappings = mergeMappings(projects.projectMappings, adding: additions)
     }
 
     private func mergeMappings(_ base: [UnmaskMapping], adding additions: [UnmaskMapping]) -> [UnmaskMapping] {
@@ -986,15 +986,15 @@ struct ContentView: View {
 
     private func reservedPlaceholders(for targetMode: WorkspaceMode) -> [String: String] {
         Dictionary(
-            (prefs.lastUnmaskMappings + mappingsForMode(targetMode)).map { ($0.placeholder, $0.original) },
+            (projects.projectMappings + mappingsForMode(targetMode)).map { ($0.placeholder, $0.original) },
             uniquingKeysWith: { first, _ in first }
         )
     }
 
     private func combinedWorkspaceMappings() -> [UnmaskMapping] {
         let activeItems = mappingsForMode(.text) + mappingsForMode(.image)
-        if activeItems.isEmpty { return prefs.lastUnmaskMappings }
-        return mergeMappings(prefs.lastUnmaskMappings, adding: activeItems)
+        if activeItems.isEmpty { return projects.projectMappings }
+        return mergeMappings(projects.projectMappings, adding: activeItems)
     }
 
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
@@ -1010,7 +1010,7 @@ struct ContentView: View {
                 .filter(\.isMasked)
                 .map { UnmaskMapping(placeholder: $0.replacement, original: $0.original, source: "Text") }
         case .unmask:
-            return prefs.lastUnmaskMappings
+            return projects.projectMappings
         }
     }
 
@@ -1031,7 +1031,7 @@ struct ContentView: View {
         editedOutput = nil
         excluded.removeAll()
         copied = false
-        prefs.lastUnmaskMappings = []
+        projects.projectMappings = []
         projects.activeProjectID = nil
         projects.activeProjectURL = nil
         projects.activeProjectName = "Untitled Project"
@@ -1146,7 +1146,7 @@ struct ContentView: View {
         excluded = Set(project.excludedIDs)
         prefs.custom = project.customWords
         prefs.regexRules = project.regexRules
-        prefs.lastUnmaskMappings = project.unmaskMappings
+        projects.projectMappings = project.unmaskMappings
         let style = MaskStyle(rawValue: project.maskStyleRaw) ?? .placeholder
         let boxes = project.imageBoxes.map(\.redactionBox)
         session.restore(imageData: project.imagePNGData, boxes: boxes, style: style)

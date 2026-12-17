@@ -128,6 +128,7 @@ enum ProjectStore {
     var activeProjectURL: URL?
     var activeProjectName = "Untitled Project"
     var recentProjects: [RecentProject] = []
+    var projectMappings: [UnmaskMapping] = []
     var isDirty = false
 
     @ObservationIgnored var onNewProject: () -> Void = {}
