@@ -13,13 +13,15 @@ Offline macOS SwiftUI app to mask customer data and secrets in text, screenshots
 
 ## Features
 
-- **Text, Image & Unmask tabs** — side-by-side original and masked preview (with proportional scroll sync in Text mode), color-matched grouped cards with per-area sub-cards, table search/filter, undo/redo, and an **Unmask** tab to paste AI replies and restore `[PLACEHOLDER]` tokens back to original values locally (with synced numbering across Text & Image and **Import… / Export…** `.json` mappings).
-- **Projects (`.ghostpaste`)** — save and reopen multi-day work (text, masked image + boxes, rules, and accumulated placeholder mappings) as LZFSE-compressed `.ghostpaste` files at any location you choose, switch quickly via **Recent Projects**, and add clipboard text/images directly from the Menu Bar when a project is open.
-- **Built-in & multi-line detection** — emails, Thai phone numbers, ID/long numbers, IPv4/IPv6, URLs, bare domains, credentials, JWTs, API keys, private-key blocks, optional on-device name/org detection (`NLTagger`), and wrapped secrets/URLs across line breaks (per-line boxes in Image mode keep surrounding text visible).
+- **Text, Image & Unmask tabs** — side-by-side original and masked preview (with proportional scroll sync in Text mode), color-matched grouped cards with per-area sub-cards, inline placeholder renaming (double-click & `Enter`), `Auto Name` from surrounding config keys, `Open File`, `Copy Original` / `Copy Selected`, table search/filter, undo/redo, and an **Unmask** tab to paste AI replies and restore `[PLACEHOLDER]` tokens back to original values locally (with synced numbering across Text & Image and **Import… / Export…** `.json` mappings).
+- **Projects (`.ghostpaste`)** — save and reopen multi-day work (text, masked image + boxes, rules, and accumulated placeholder mappings) as LZFSE-compressed `.ghostpaste` files at any location you choose, with optional auto-save, quick switching via **Recent Projects**, and **Add Clipboard to Project** in the Menu Bar.
+- **Built-in & multi-line detection** — emails, Thai phone numbers, ID/long numbers, IPv4/IPv6, URLs, bare domains, value-only credentials (`PASSWORD=...`), JWTs, API keys, private-key blocks, optional on-device name/org detection (`NLTagger` + Thai hospital/organization patterns like `โรงพยาบาล…`, `บริษัท…`), and wrapped secrets/URLs across line breaks (per-line boxes in Image mode keep surrounding text visible).
+- **Local AI Assist (100% on-device, optional)** — enable **Qwen2.5-0.5B** in **Settings** to get an **AI Assist** button in both **Text** and **Image** (via OCR text) modes that scans for missed sensitive values and suggests clearer placeholder names.
+  > **Privacy:** AI Assist runs **100% locally on your Mac**—no text, screenshots, or OCR data ever leave your device or get sent to any external AI/cloud service.
 - **Custom words, regex presets & JSON profiles** — exact-match word lists (`.txt`/`.text`), ICU regex rules with one-click presets (`CONFIG_ENV`, `CREDIT_CARD`, `UUID`, `BANK_ACCT`), **Import / Export Rules Profile (`.json`)**, and opt-in local persistence (`Save locally`).
 - **On-device OCR, PDF redaction & mask styles** — Apple Vision Accurate OCR (English/Thai, 2x upscaling for screenshots `<= 1600 px`), `Placeholder` / `Solid black` / `Blur` / `Pixelate` styles, click-to-select with move and corner-resize handles, multi-image & multi-page `.pdf` queues (**Export All…**, **Copy All**, **Export PDF…**), and multi-file Drag & Drop onto the window or Dock icon.
 - **Menu Bar Quick Mask** — mask **text or images** directly in your clipboard from the Menu Bar (`eye.slash.circle`) or a configurable **Global Hotkey** (`⌃⌥M`, `⌃⇧M`, `⌥⇧M`, `⌘⌥M`), with **Undo Last Quick Mask**.
-- **Offline-first** — all redaction stays in process memory with zero analytics; the app only checks GitHub Releases for newer versions (or manually via **GhostPaste → Check for Updates…**).
+- **Offline-first** — all redaction, OCR, `NLTagger`, and optional `Qwen2.5-0.5B` AI Assist inference stay 100% local with zero analytics or external data transmission. Network access is only used if you explicitly download the optional local AI model in Settings or check GitHub Releases for app updates (or manually via **GhostPaste → Check for Updates…**).
 
 ## Download
 
@@ -30,13 +32,13 @@ Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://gith
 ## Usage
 
 ### Text mode
-1. Paste or type text in the original field (supports wrapped secrets/URLs across newlines).
-2. Review detected cards (repeated values share a placeholder per category) and toggle off any value to keep, or select text and right-click **Add to custom mask**.
-3. Copy masked text (`⌘C` / `⇧⌘C` or **Copy for AI**), then **Clear** when finished.
+1. Paste, drop, or **Open File** in the original field (supports wrapped secrets/URLs across newlines).
+2. Review detected cards (double-click any placeholder to rename inline, toggle `Auto Name` or `Detect names & orgs (on-device)`), select text to **Add to custom mask**, or click **AI Assist** (optional local `Qwen2.5-0.5B`) to catch missed values.
+3. Copy masked text (`⌘C` / `⇧⌘C`, **Copy for AI**, **Copy Original**, or **Copy Selected**), then **Clear data** when finished.
 
 ### Image & PDF mode
-1. Paste (`⌘V`), drop onto the window or Dock icon, or open (`⌘O`) one or more images or `.pdf` files.
-2. Review auto-detected boxes: click a mask (or its card/sub-card) to select, drag to move or resize via corner handles, left-drag empty space to draw a manual mask, right-drag to pan, scroll to zoom, or delete individual cards/areas.
+1. Paste (`⌘V`), drop onto the window or Dock icon, **Add Image**, or open (`⌘O`) one or more images or `.pdf` files.
+2. Review auto-detected boxes: click a mask (or its card/sub-card) to select, drag to move or resize via corner handles, left-drag empty space to draw a manual mask, right-drag to pan, scroll to zoom, or click **AI Assist** (when enabled in Settings) to scan OCR text locally with `Qwen2.5-0.5B`.
 3. Choose `Placeholder`, `Solid black`, `Blur`, or `Pixelate`, then **Copy for AI** (`⌘C`), **Export PNG**, **Export All…**, **Copy All**, or **Export PDF…**.
 
 ### Unmask tab & Projects
@@ -49,7 +51,7 @@ Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://gith
 2. Press the **Global Hotkey** (default `⌃⌥M`) or click **Mask Clipboard** in the top-right Menu Bar icon (Quick Mask stays isolated from your active Project).
 3. Use **Unmask Clipboard Reply** to restore placeholders in a clipboard reply, or **Undo Last Quick Mask** to restore the previous clipboard text or image.
 
-> **Note:** Thai names/places are not auto-detected—add them via **Custom words** or **Regex Rules** (or back them up via **Actions → Export Rules Profile…**), and always review before sharing.
+> **Note:** Enabling **Detect names & orgs (on-device)** detects Thai hospitals and organizations (`โรงพยาบาล…`, `บริษัท…`, etc.) as well as Latin names/orgs. For personal Thai names or custom terms, add them via **Custom words** or **Regex Rules**, or use **Local AI Assist (`Qwen2.5-0.5B`)**—everything runs 100% locally on your Mac and never sends data outside.
 
 ## Adding Support for Your Language
 
