@@ -156,6 +156,15 @@ final class MaskingNSTextView: NSTextView {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    func selectedText() -> String {
+        let ns = string as NSString
+        let range = selectedRange()
+        guard range.location != NSNotFound, range.length > 0, range.location + range.length <= ns.length else {
+            return ""
+        }
+        return ns.substring(with: range)
+    }
+
     @objc func maskCurrentSelection() {
         let value = selectedValue()
         guard !value.isEmpty else { return }

@@ -1070,6 +1070,12 @@ struct ContentView: View {
                     clipboardChange = nil
                 }
                 .buttonStyle(ActionButtonStyle())
+                Button("Copy Original", systemImage: "doc.on.doc", action: copyOriginalText)
+                    .buttonStyle(ActionButtonStyle())
+                    .disabled(source.isEmpty)
+                Button("Copy Selected", systemImage: "selection.pin.in.out", action: copySelectedText)
+                    .buttonStyle(ActionButtonStyle())
+                    .disabled(!hasMaskSelection)
                 Button("Export", systemImage: "square.and.arrow.up", action: exportMaskedTextFile)
                     .buttonStyle(ActionButtonStyle())
                     .disabled(source.isEmpty || !masking.isCurrent(maskInput))
@@ -1111,6 +1117,20 @@ struct ContentView: View {
         commitModeMappings(.text)
         excluded.removeAll()
         source = NSPasteboard.general.string(forType: .string) ?? ""
+    }
+
+    private func copyOriginalText() {
+        guard !source.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(source, forType: .string)
+        QuickMaskHUD.shared.show("Copied original text")
+    }
+
+    private func copySelectedText() {
+        guard let text = activeMaskView?.selectedText(), !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        QuickMaskHUD.shared.show("Copied selected text")
     }
 
     private func copyTextForAI() {
