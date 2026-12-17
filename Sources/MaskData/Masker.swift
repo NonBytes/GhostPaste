@@ -175,7 +175,7 @@ enum Masker {
            }) {
             return matched.key
         }
-        let reservedCustomTargets = Set(customPlaceholders.values)
+        let reservedCustomTargets = customPlaceholders.isEmpty ? Set<String>() : Set(customPlaceholders.values)
         var next = counts[kind, default: 0] + 1
         while reservedPlaceholders["[\(kind)_\(next)]"] != nil
                 || reservedCustomTargets.contains("[\(kind)_\(next)]") {
