@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.8.0-beta.1 — 2026-12-17 (Pre-release)
+## 0.8.0 — 2026-12-18
 
-- Add **Unmask** top workspace tab (`UnmaskReplyView`) with side-by-side AI reply input and restored output, plus an **Active mappings** right sidebar showing combined Text/Image/Quick Mask placeholders, source badges, and live `Matched` highlights.
-- Synchronize placeholder numbering across **Text** and **Image** modes (`Masker.nextPlaceholder`, `RedactionBox.resolvedLabel`, `ImageSession.syncReservedPlaceholders`) so distinct values never collide and identical values share the same placeholder.
-- Add **Import… / Export…** (`.json`) for Unmask mappings (`RulesStore.exportUnmaskData`, `importUnmaskMappings`) and **Unmask Clipboard Reply** in the Menu Bar.
+- Add **Unmask** top workspace tab (`UnmaskReplyView`) with side-by-side AI reply input and restored output, plus an alphabetically sorted **Active mappings** sidebar showing combined Text/Image placeholders, source badges, live `Matched` highlights, and **Import… / Export…** (`.json`).
+- Synchronize and accumulate placeholder numbering across **Text** and **Image** modes (`Masker.nextPlaceholder`, `RedactionBox.resolvedLabel`, `ImageSession.syncReservedPlaceholders`, `MaskingNSTextView` paste commit) so distinct values never collide until **Clear data** or **New Project**.
+- Add **Projects** (`.ghostpaste` LZFSE-compressed files) with user-chosen save paths, **Save / Save As / Open / Rename / Delete**, **Recent Projects** switcher in the header, and **Add Clipboard to Project** in the Menu Bar when a project is open.
+- Isolate **Menu Bar Quick Mask** mappings (`Mask Clipboard` / `Unmask Clipboard Reply`) from active Project mappings, and add a 3-choice prompt (**Run in Background** / **Close App** / **Cancel**) when closing the window or pressing `⌘Q`.
 
 ## 0.7.0 — 2026-12-17
 

@@ -13,7 +13,8 @@ Offline macOS SwiftUI app to mask customer data and secrets in text, screenshots
 
 ## Features
 
-- **Text & Image modes** — side-by-side original and masked preview (with proportional scroll sync in Text mode), color-matched grouped cards with per-area sub-cards, table search/filter, and undo/redo.
+- **Text, Image & Unmask tabs** — side-by-side original and masked preview (with proportional scroll sync in Text mode), color-matched grouped cards with per-area sub-cards, table search/filter, undo/redo, and an **Unmask** tab to paste AI replies and restore `[PLACEHOLDER]` tokens back to original values locally (with synced numbering across Text & Image and **Import… / Export…** `.json` mappings).
+- **Projects (`.ghostpaste`)** — save and reopen multi-day work (text, masked image + boxes, rules, and accumulated placeholder mappings) as LZFSE-compressed `.ghostpaste` files at any location you choose, switch quickly via **Recent Projects**, and add clipboard text/images directly from the Menu Bar when a project is open.
 - **Built-in & multi-line detection** — emails, Thai phone numbers, ID/long numbers, IPv4/IPv6, URLs, bare domains, credentials, JWTs, API keys, private-key blocks, optional on-device name/org detection (`NLTagger`), and wrapped secrets/URLs across line breaks (per-line boxes in Image mode keep surrounding text visible).
 - **Custom words, regex presets & JSON profiles** — exact-match word lists (`.txt`/`.text`), ICU regex rules with one-click presets (`CONFIG_ENV`, `CREDIT_CARD`, `UUID`, `BANK_ACCT`), **Import / Export Rules Profile (`.json`)**, and opt-in local persistence (`Save locally`).
 - **On-device OCR, PDF redaction & mask styles** — Apple Vision Accurate OCR (English/Thai, 2x upscaling for screenshots `<= 1600 px`), `Placeholder` / `Solid black` / `Blur` / `Pixelate` styles, click-to-select with move and corner-resize handles, multi-image & multi-page `.pdf` queues (**Export All…**, **Copy All**, **Export PDF…**), and multi-file Drag & Drop onto the window or Dock icon.
@@ -38,10 +39,15 @@ Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://gith
 2. Review auto-detected boxes: click a mask (or its card/sub-card) to select, drag to move or resize via corner handles, left-drag empty space to draw a manual mask, right-drag to pan, scroll to zoom, or delete individual cards/areas.
 3. Choose `Placeholder`, `Solid black`, `Blur`, or `Pixelate`, then **Copy for AI** (`⌘C`), **Export PNG**, **Export All…**, **Copy All**, or **Export PDF…**.
 
+### Unmask tab & Projects
+1. Placeholders stay synchronized across **Text** and **Image** (and across pasted snippets until **Clear data** or **New Project**) so distinct values never collide.
+2. Switch to **Unmask** at the top, paste the AI's reply, verify against the sorted **Active mappings** sidebar, and **Copy restored** (`⌘C`).
+3. Use the **Project** menu in the header to **Save Project…** (`.ghostpaste` compressed file), switch via **Recent Projects**, or click **Add Clipboard to Project** in the Menu Bar while a project is open.
+
 ### Menu Bar Quick Mask
 1. Copy text or an image (e.g. a screenshot) to your clipboard.
-2. Press the **Global Hotkey** (default `⌃⌥M`) or click **Mask Clipboard** in the top-right Menu Bar icon.
-3. Use **Undo Last Quick Mask** to restore the previous clipboard text or image if needed.
+2. Press the **Global Hotkey** (default `⌃⌥M`) or click **Mask Clipboard** in the top-right Menu Bar icon (Quick Mask stays isolated from your active Project).
+3. Use **Unmask Clipboard Reply** to restore placeholders in a clipboard reply, or **Undo Last Quick Mask** to restore the previous clipboard text or image.
 
 > **Note:** Thai names/places are not auto-detected—add them via **Custom words** or **Regex Rules** (or back them up via **Actions → Export Rules Profile…**), and always review before sharing.
 
