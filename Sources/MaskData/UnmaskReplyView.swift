@@ -276,7 +276,6 @@ struct UnmaskReplyView: View {
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
                 .lineLimit(3)
         }
         .padding(12)
