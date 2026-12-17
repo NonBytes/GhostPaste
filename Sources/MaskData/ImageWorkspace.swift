@@ -472,6 +472,7 @@ struct ImageWorkspace: View {
     let words: () -> Void
     let regex: () -> Void
     @GestureState private var draft: CGRect?
+    @GestureState private var resizeAnchor: ResizeAnchor?
     @State private var targeted = false
     @State private var selected: UUID?
     @State private var showingAreasTable = false
@@ -805,9 +806,7 @@ struct ImageWorkspace: View {
                 Image(decorative: preview(image), scale: 1).resizable().frame(width: w, height: h).background(.white)
                 if !session.original {
                     ForEach(session.boxes.filter { $0.enabled }) { box in
-                        Rectangle().stroke(selected == box.id ? Theme.blue : Color.clear, lineWidth: 2)
-                            .frame(width: w * box.rect.width, height: h * box.rect.height)
-                            .offset(x: w * box.rect.minX, y: h * box.rect.minY)
+                        boxOverlay(box, w: w, h: h)
                     }
                     if let draft {
                         Rectangle().stroke(Theme.blue, lineWidth: 2).frame(width: draft.width, height: draft.height)
@@ -815,6 +814,7 @@ struct ImageWorkspace: View {
                     }
                 }
             }.frame(width: w, height: h, alignment: .topLeading).clipped().contentShape(Rectangle())
+            .onTapGesture { selected = nil }
             .gesture(DragGesture(minimumDistance: 2).updating($draft) { value, state, _ in
                 state = CGRect(origin: value.startLocation, size: value.translation).standardized
             }.onEnded { value in
@@ -827,8 +827,104 @@ struct ImageWorkspace: View {
             .frame(minWidth: viewport.width, minHeight: viewport.height)
         }
     }
+
+    // Click a mask on the canvas to select it, then drag a corner handle to resize it in place.
+    private func boxOverlay(_ box: RedactionBox, w: CGFloat, h: CGFloat) -> some View {
+        let isSelected = selected == box.id
+        return ZStack {
+            Rectangle()
+                .stroke(isSelected ? Theme.blue : Color.clear, lineWidth: 2)
+                .contentShape(Rectangle())
+                .onTapGesture { selected = box.id }
+            if isSelected {
+                ForEach(ResizeCorner.allCases, id: \.self) { corner in
+                    resizeHandle(box, corner: corner, w: w, h: h)
+                }
+            }
+        }
+        .frame(width: w * box.rect.width, height: h * box.rect.height)
+        .offset(x: w * box.rect.minX, y: h * box.rect.minY)
+    }
+
+    private func resizeHandle(_ box: RedactionBox, corner: ResizeCorner, w: CGFloat, h: CGFloat) -> some View {
+        let dotSize: CGFloat = 10
+        let ringSize = dotSize + 4
+        return Circle().fill(.white).frame(width: ringSize, height: ringSize)
+            .overlay(Circle().fill(Theme.blue).frame(width: dotSize, height: dotSize))
+            .overlay(Circle().stroke(Theme.blue.opacity(0.6)).frame(width: ringSize, height: ringSize))
+            .contentShape(Circle().inset(by: -6))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
+            .offset(x: corner.isLeading ? -dotSize / 2 : dotSize / 2,
+                    y: corner.isTop ? -dotSize / 2 : dotSize / 2)
+            .highPriorityGesture(resizeGesture(box, corner: corner, w: w, h: h))
+    }
+
+    // Drag a corner handle: the opposite corner stays put, this one follows the finger.
+    private func resizeGesture(_ box: RedactionBox, corner: ResizeCorner, w: CGFloat, h: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($resizeAnchor) { _, state, _ in
+                if state == nil {
+                    state = ResizeAnchor(boxID: box.id,
+                                          anchor: corner.anchorPoint(in: box.rect),
+                                          movingStart: corner.movingPoint(in: box.rect))
+                }
+            }
+            .onChanged { value in
+                guard let anchor = resizeAnchor, anchor.boxID == box.id, w > 0, h > 0,
+                      let i = session.boxes.firstIndex(where: { $0.id == box.id }) else { return }
+                let movingX = min(1, max(0, anchor.movingStart.x + value.translation.width / w))
+                let movingY = min(1, max(0, anchor.movingStart.y + value.translation.height / h))
+                session.boxes[i].rect = CGRect(x: min(anchor.anchor.x, movingX), y: min(anchor.anchor.y, movingY),
+                                                width: max(0.01, abs(anchor.anchor.x - movingX)),
+                                                height: max(0.01, abs(anchor.anchor.y - movingY)))
+            }
+    }
 }
 
+
+private enum ResizeCorner: CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+
+    var isLeading: Bool { self == .topLeft || self == .bottomLeft }
+    var isTop: Bool { self == .topLeft || self == .topRight }
+
+    var alignment: Alignment {
+        switch self {
+        case .topLeft: return .topLeading
+        case .topRight: return .topTrailing
+        case .bottomLeft: return .bottomLeading
+        case .bottomRight: return .bottomTrailing
+        }
+    }
+
+    // The corner under the user's finger, in the box's own normalized (0...1) space.
+    func movingPoint(in rect: CGRect) -> CGPoint {
+        switch self {
+        case .topLeft: return CGPoint(x: rect.minX, y: rect.minY)
+        case .topRight: return CGPoint(x: rect.maxX, y: rect.minY)
+        case .bottomLeft: return CGPoint(x: rect.minX, y: rect.maxY)
+        case .bottomRight: return CGPoint(x: rect.maxX, y: rect.maxY)
+        }
+    }
+
+    // The opposite corner, which stays put while this one is dragged.
+    func anchorPoint(in rect: CGRect) -> CGPoint { opposite.movingPoint(in: rect) }
+
+    private var opposite: ResizeCorner {
+        switch self {
+        case .topLeft: return .bottomRight
+        case .topRight: return .bottomLeft
+        case .bottomLeft: return .topRight
+        case .bottomRight: return .topLeft
+        }
+    }
+}
+
+private struct ResizeAnchor: Equatable {
+    let boxID: RedactionBox.ID
+    let anchor: CGPoint
+    let movingStart: CGPoint
+}
 
 private struct OCRTimingView: View {
     let session: ImageSession
