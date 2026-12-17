@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 — 2026-12-17
+
+- Add a dedicated **Settings** window (`⌘,` / gear icon / Menu Bar → **Settings…**) with grouped sections for **Menu Bar & Quick Mask**, **Detection & Rules**, and **Export Defaults**.
+- Add **Launch at Login** (`SMAppService`) and **Hide Dock icon when window is closed** so the Dock icon and menu bar remain visible while working and hide to the Menu Bar when windows are closed.
+- Make `⌘Q` hide open windows into the Menu Bar (use Menu Bar → **Quit RedactLens** to exit).
+- Add a floating non-activating **Quick Mask HUD** (`QuickMaskHUD`) after Quick Mask / Undo actions (toggleable in Settings).
+- Add **PDF resolution** (`Original 100%`, `Balanced 75%`, `Compact 50%`) to **Export PDF…** and configurable **Filename suffix** to **Export All…**.
+
 ## 0.6.0 — 2026-12-17
 
 - Add configurable **Global Hotkey** (`Off`, `⌃⌥M`, `⌃⇧M`, `⌥⇧M`, `⌘⌥M`) and **Undo Last Quick Mask** in the Menu Bar item, supporting both **Text** and **Image** (PNG/TIFF OCR + redaction) clipboard contents.
