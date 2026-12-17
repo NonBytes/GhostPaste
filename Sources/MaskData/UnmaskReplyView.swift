@@ -77,6 +77,7 @@ struct UnmaskReplyView: View {
                 }
                 .buttonStyle(ActionButtonStyle())
             }
+            .frame(minHeight: 30)
             TextEditor(text: $replyInput)
                 .font(.system(size: 13, design: .monospaced))
                 .scrollContentBackground(.hidden)
@@ -103,6 +104,7 @@ struct UnmaskReplyView: View {
                         .background((restored > 0 ? Theme.blue : Color.secondary).opacity(0.12), in: Capsule())
                 }
             }
+            .frame(minHeight: 30)
             ScrollView {
                 Text(result.text.isEmpty ? "Paste an AI reply on the left to restore [SECRET_1], [EMAIL_1], [URL_1], etc." : result.text)
                     .font(.system(size: 13, design: .monospaced))
@@ -140,13 +142,13 @@ struct UnmaskReplyView: View {
                 .foregroundStyle(.secondary)
             Divider()
             if activeMappings.isEmpty {
-                VStack(spacing: 8) {
+                VStack(spacing: 12) {
                     Image(systemName: "arrow.uturn.backward.circle")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 30))
+                        .foregroundStyle(Theme.blue.opacity(0.6))
                     Text("No active placeholders yet")
-                        .font(.callout.weight(.medium))
-                    Text("Mask text or an image first to see placeholder mappings here.")
+                        .font(.headline)
+                    Text("Mask text or an image first to see mappings here")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -154,16 +156,22 @@ struct UnmaskReplyView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: 12) {
                         ForEach(activeMappings) { item in
                             mappingCard(item)
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(20)
                 }
+                .padding(.horizontal, -20)
             }
+            Divider()
+            Label("Matched placeholders in reply are highlighted", systemImage: "info.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .padding(16)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.white, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.85)))
     }
