@@ -343,3 +343,9 @@ import Testing
     let result = Masker.mask(input, custom: "", detectNames: true)
     #expect(result.text == "HOSPITAL_NAME=[ORG_2]\nCOMPANY=[ORG_1]")
 }
+
+@Test func collapsedLinePaddingPreservesLineAlignmentForMultilineMasks() {
+    #expect(MaskablePreviewText.collapsedLinePadding(original: "line1\nline2\nline3", rendered: "[SECRET_1]") == "\n\n")
+    #expect(MaskablePreviewText.collapsedLinePadding(original: "line1\r\nline2\r\nline3", rendered: "[SECRET_1]") == "\n\n")
+    #expect(MaskablePreviewText.collapsedLinePadding(original: "singleLine", rendered: "[SECRET_1]") == "")
+}
