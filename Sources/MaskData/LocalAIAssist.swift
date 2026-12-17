@@ -135,22 +135,18 @@ struct LocalAISuggestion: Codable, Equatable, Sendable {
         defer { isScanning = false }
 
         let clipped = String(maskedText.prefix(2500))
-        let prompt = """
-        <|im_start|>system
-        You find missed sensitive values (passwords, PINs, API keys, customer/person names, internal IDs) in text that are NOT already masked like [SECRET_1]. Reply ONLY with a JSON array of {"value":"exact text","label":"SHORT_UPPER_TAG"}. Reply [] if none.<|im_end|>
-        <|im_start|>user
-        \(clipped)<|im_end|>
-        <|im_start|>assistant
+        let systemPrompt = """
+        Extract missed sensitive values (customer/person names, PINs, passwords, internal hosts/IDs) not already masked as [TAG_1]. Output ONLY a JSON array like [{"value":"Somchai","label":"CUSTOMER_NAME"},{"value":"4499","label":"DOOR_PIN"}], or [] if none.
         """
         let modelPath = modelFileURL.path
         let raw = await Task.detached(priority: .userInitiated) {
-            Self.runLlamaCLI(executable: cli, modelPath: modelPath, prompt: prompt)
+            Self.runLlamaCLI(executable: cli, modelPath: modelPath, systemPrompt: systemPrompt, userPrompt: clipped)
         }.value
         guard let raw else { return [] }
         return Self.parseSuggestions(from: raw, sourceText: originalSource)
     }
 
-    nonisolated private static func runLlamaCLI(executable: String, modelPath: String, prompt: String) -> String? {
+    nonisolated private static func runLlamaCLI(executable: String, modelPath: String, systemPrompt: String, userPrompt: String) -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = [
@@ -159,7 +155,8 @@ struct LocalAISuggestion: Codable, Equatable, Sendable {
             "--temp", "0",
             "--no-display-prompt",
             "-st",
-            "-p", prompt
+            "-sys", systemPrompt,
+            "-p", userPrompt
         ]
         let outPipe = Pipe()
         process.standardOutput = outPipe
@@ -185,14 +182,28 @@ struct LocalAISuggestion: Codable, Equatable, Sendable {
     }
 
     nonisolated static func parseSuggestions(from rawOutput: String, sourceText: String) -> [LocalAISuggestion] {
-        guard let start = rawOutput.firstIndex(of: "["),
-              let end = rawOutput.lastIndex(of: "]"),
-              start <= end else {
-            return []
+        var cleaned = rawOutput
+        if let footer = cleaned.range(of: "[ Prompt:") {
+            cleaned = String(cleaned[..<footer.lowerBound])
         }
-        let jsonSlice = String(rawOutput[start...end])
-        guard let data = jsonSlice.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode([LocalAISuggestion].self, from: data) else {
+        if let assistantTag = cleaned.range(of: "<|im_start|>assistant", options: .backwards) {
+            cleaned = String(cleaned[assistantTag.upperBound...])
+        }
+
+        let decoded: [LocalAISuggestion]
+        if let start = cleaned.firstIndex(of: "["),
+           let end = cleaned.lastIndex(of: "]"),
+           start <= end,
+           let data = String(cleaned[start...end]).data(using: .utf8),
+           let array = try? JSONDecoder().decode([LocalAISuggestion].self, from: data) {
+            decoded = array
+        } else if let start = cleaned.firstIndex(of: "{"),
+                  let end = cleaned.lastIndex(of: "}"),
+                  start <= end,
+                  let data = String(cleaned[start...end]).data(using: .utf8),
+                  let single = try? JSONDecoder().decode(LocalAISuggestion.self, from: data) {
+            decoded = [single]
+        } else {
             return []
         }
         var seen: Set<String> = []

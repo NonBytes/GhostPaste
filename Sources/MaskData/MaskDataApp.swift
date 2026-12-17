@@ -1498,7 +1498,11 @@ struct ContentView: View {
                 in: maskedSnapshot,
                 originalSource: sourceSnapshot
             )
-            guard !suggestions.isEmpty, source == sourceSnapshot else { return }
+            guard source == sourceSnapshot else { return }
+            guard !suggestions.isEmpty else {
+                QuickMaskHUD.shared.show("AI Assist: no missed values found")
+                return
+            }
             prefs.pushCustomUndo()
             for item in suggestions {
                 prefs.custom = CustomWords.merging(item.value, into: prefs.custom)
@@ -1510,6 +1514,7 @@ struct ContentView: View {
             }
             masking.update(maskInput)
             markProjectDirty()
+            QuickMaskHUD.shared.show("AI Assist: masked \(suggestions.count) value\(suggestions.count == 1 ? "" : "s")")
         }
     }
 
