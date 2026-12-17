@@ -204,4 +204,54 @@ final class NewFeaturesTests: XCTestCase {
         XCTAssertFalse(prefs.canUndoQuickMask)
         XCTAssertEqual(pb.data(forType: .png), originalPNG)
     }
+
+    func testPDFResolutionOptionsReturnExpectedScales() {
+        XCTAssertEqual(PDFResolutionOption.original.scale, 1.0)
+        XCTAssertEqual(PDFResolutionOption.balanced.scale, 0.75)
+        XCTAssertEqual(PDFResolutionOption.compact.scale, 0.5)
+        XCTAssertEqual(PDFResolutionOption.allCases.count, 3)
+    }
+
+    @MainActor
+    func testAppPreferencesPersistSettingsOptions() {
+        let prevHUD = UserDefaults.standard.object(forKey: "showQuickMaskHUD")
+        let prevRes = UserDefaults.standard.object(forKey: "defaultPDFResolution")
+        let prevSuffix = UserDefaults.standard.object(forKey: "defaultExportSuffix")
+        defer {
+            if let prevHUD { UserDefaults.standard.set(prevHUD, forKey: "showQuickMaskHUD") }
+            else { UserDefaults.standard.removeObject(forKey: "showQuickMaskHUD") }
+            if let prevRes { UserDefaults.standard.set(prevRes, forKey: "defaultPDFResolution") }
+            else { UserDefaults.standard.removeObject(forKey: "defaultPDFResolution") }
+            if let prevSuffix { UserDefaults.standard.set(prevSuffix, forKey: "defaultExportSuffix") }
+            else { UserDefaults.standard.removeObject(forKey: "defaultExportSuffix") }
+        }
+
+        let prefs = AppPreferences()
+        prefs.showQuickMaskHUD = false
+        prefs.defaultPDFResolution = .compact
+        prefs.defaultExportSuffix = "_masked"
+
+        let reloaded = AppPreferences()
+        XCTAssertFalse(reloaded.showQuickMaskHUD)
+        XCTAssertEqual(reloaded.defaultPDFResolution, .compact)
+        XCTAssertEqual(reloaded.defaultExportSuffix, "_masked")
+    }
+
+    @MainActor
+    func testAppDelegateCancelsTerminateUnlessAllowed() {
+        let prevAllow = RedactLensAppDelegate.allowQuit
+        let prevHide = RedactLensAppDelegate.hideDockWhenClosed
+        defer {
+            RedactLensAppDelegate.allowQuit = prevAllow
+            RedactLensAppDelegate.hideDockWhenClosed = prevHide
+        }
+
+        let delegate = RedactLensAppDelegate()
+        RedactLensAppDelegate.hideDockWhenClosed = false
+        RedactLensAppDelegate.allowQuit = false
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+
+        RedactLensAppDelegate.allowQuit = true
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
+    }
 }
