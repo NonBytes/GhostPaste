@@ -127,7 +127,7 @@ struct UnmaskReplyView: View {
                             .foregroundColor: NSColor.secondaryLabelColor
                         ]
                     )
-                    : NSAttributedString(highlightedRestoredText(from: result.segments)),
+                    : highlightedRestoredText(from: result.segments),
                 cacheKey: result.text,
                 scrollSync: unmaskScrollSync
             )
@@ -139,31 +139,41 @@ struct UnmaskReplyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func highlightedRestoredText(from segments: [UnmaskTextSegment]) -> AttributedString {
-        var combined = AttributedString()
+    private func highlightedRestoredText(from segments: [UnmaskTextSegment]) -> NSAttributedString {
         let baseFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let boldFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
+        let baseAttrs: [NSAttributedString.Key: Any] = [
+            .font: baseFont,
+            .foregroundColor: NSColor.labelColor
+        ]
+        let restoredAttrs: [NSAttributedString.Key: Any] = [
+            .font: boldFont,
+            .foregroundColor: NSColor(Theme.blue),
+            .backgroundColor: NSColor(Theme.blue).withAlphaComponent(0.14)
+        ]
+        let unresolvedAttrs: [NSAttributedString.Key: Any] = [
+            .font: boldFont,
+            .foregroundColor: NSColor.systemOrange,
+            .backgroundColor: NSColor.systemOrange.withAlphaComponent(0.18)
+        ]
+        let combined = NSMutableAttributedString()
         for segment in segments {
-            var part = AttributedString(segment.text)
-            part.font = baseFont
-            part.foregroundColor = NSColor.labelColor
             if segment.placeholder != nil {
-                part.backgroundColor = NSColor(Theme.blue).withAlphaComponent(0.14)
-                part.foregroundColor = NSColor(Theme.blue)
-                part.font = boldFont
+                combined.append(NSAttributedString(string: segment.text, attributes: restoredAttrs))
             } else {
+                let part = NSMutableAttributedString(string: segment.text, attributes: baseAttrs)
+                let ns = segment.text as NSString
                 for token in Masker.unresolvedPlaceholders(in: segment.text) {
-                    var searchStart = part.startIndex
-                    while searchStart < part.endIndex,
-                          let found = part[searchStart..<part.endIndex].range(of: token) {
-                        part[found].backgroundColor = NSColor.systemOrange.withAlphaComponent(0.18)
-                        part[found].foregroundColor = NSColor.systemOrange
-                        part[found].font = boldFont
-                        searchStart = found.upperBound
+                    var loc = 0
+                    while loc < ns.length {
+                        let found = ns.range(of: token, range: NSRange(location: loc, length: ns.length - loc))
+                        guard found.location != NSNotFound else { break }
+                        part.addAttributes(unresolvedAttrs, range: found)
+                        loc = NSMaxRange(found)
                     }
                 }
+                combined.append(part)
             }
-            combined.append(part)
         }
         return combined
     }
