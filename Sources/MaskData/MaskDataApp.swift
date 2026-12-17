@@ -330,7 +330,7 @@ extension Notification.Name {
     static let redactLensOpenFiles = Notification.Name("redactLensOpenFiles")
 }
 
-final class RedactLensAppDelegate: NSObject, NSApplicationDelegate {
+final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @MainActor static var pendingURLs: [URL] = []
     @MainActor static var allowQuit = false
     @MainActor static var hideDockWhenClosed = false
@@ -347,6 +347,32 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate {
         }
         if hideDockWhenClosed {
             NSApplication.shared.setActivationPolicy(.accessory)
+        }
+    }
+
+    @MainActor static func promptCloseOrBackground() {
+        let alert = NSAlert()
+        alert.messageText = "Close GhostPaste?"
+        alert.informativeText = "Choose whether to quit GhostPaste completely or keep it running in the Menu Bar."
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Run in Background")
+        alert.addButton(withTitle: "Close App")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            hideAllWindows()
+        case .alertSecondButtonReturn:
+            allowQuit = true
+            NSApplication.shared.terminate(nil)
+        default:
+            break
+        }
+    }
+
+    @MainActor static func attachMainWindowDelegate() {
+        guard let delegate = NSApplication.shared.delegate as? NSWindowDelegate else { return }
+        for window in NSApplication.shared.windows where window.canBecomeMain && window.title == "GhostPaste" {
+            window.delegate = delegate
         }
     }
 
@@ -381,9 +407,19 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate {
             return .terminateNow
         }
         Task { @MainActor in
-            Self.hideAllWindows()
+            Self.promptCloseOrBackground()
         }
         return .terminateCancel
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if MainActor.assumeIsolated({ Self.allowQuit }) {
+            return true
+        }
+        MainActor.assumeIsolated {
+            Self.promptCloseOrBackground()
+        }
+        return false
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -434,8 +470,8 @@ struct RedactLensApp: App {
                     .disabled(MenuActions.shared.sharedActions == nil)
             }
             CommandGroup(replacing: .appTermination) {
-                Button("Hide GhostPaste") {
-                    RedactLensAppDelegate.hideAllWindows()
+                Button("Quit GhostPaste…") {
+                    RedactLensAppDelegate.promptCloseOrBackground()
                 }
                 .keyboardShortcut("q", modifiers: [.command])
             }
@@ -736,6 +772,7 @@ struct ContentView: View {
     }
 
     private func handleAppear() {
+        RedactLensAppDelegate.attachMainWindowDelegate()
         wireProjects()
         session.onBeforeReplace = { commitModeMappings(.image) }
         session.onCommitExport = { commitModeMappings(.image) }
