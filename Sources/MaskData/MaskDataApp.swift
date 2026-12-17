@@ -980,51 +980,6 @@ struct ContentView: View {
                     Text(prefs.automatic ? "Enabled" : "Disabled")
                 }
 
-            if showTextFind || showJumpToLine {
-                HStack {
-                    Spacer()
-                    HStack(spacing: 10) {
-                    if showTextFind {
-                        SearchField(prompt: "Find in text…", text: $textFindQuery)
-                            .frame(maxWidth: 260)
-                            .onSubmit { scrollSync.findText(textFindQuery, forward: true) }
-                        Button { scrollSync.findText(textFindQuery, forward: false) } label: {
-                            Image(systemName: "chevron.up")
-                        }
-                        .buttonStyle(ActionButtonStyle())
-                        .disabled(textFindQuery.isEmpty)
-                        .help("Previous match")
-                        Button { scrollSync.findText(textFindQuery, forward: true) } label: {
-                            Image(systemName: "chevron.down")
-                        }
-                        .buttonStyle(ActionButtonStyle())
-                        .disabled(textFindQuery.isEmpty)
-                        .help("Next match")
-                    }
-                    if showJumpToLine {
-                        TextField("Line #", text: $jumpLineText)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 90)
-                            .onSubmit(submitJumpToLine)
-                        Button("Go", action: submitJumpToLine)
-                            .buttonStyle(ActionButtonStyle())
-                    }
-                    Button {
-                        showTextFind = false
-                        showJumpToLine = false
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .buttonStyle(ActionButtonStyle())
-                    .keyboardShortcut(.escape, modifiers: [])
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.white, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
-                }
-            }
-
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -1054,6 +1009,26 @@ struct ContentView: View {
                         .buttonStyle(ActionButtonStyle(selected: showTextFind))
                         .disabled(source.isEmpty)
                         .help("Find in text (⌘F)")
+                        .popover(isPresented: $showTextFind, arrowEdge: .bottom) {
+                            HStack(spacing: 8) {
+                                SearchField(prompt: "Find in text…", text: $textFindQuery)
+                                    .frame(width: 220)
+                                    .onSubmit { scrollSync.findText(textFindQuery, forward: true) }
+                                Button { scrollSync.findText(textFindQuery, forward: false) } label: {
+                                    Image(systemName: "chevron.up")
+                                }
+                                .buttonStyle(ActionButtonStyle())
+                                .disabled(textFindQuery.isEmpty)
+                                .help("Previous match")
+                                Button { scrollSync.findText(textFindQuery, forward: true) } label: {
+                                    Image(systemName: "chevron.down")
+                                }
+                                .buttonStyle(ActionButtonStyle())
+                                .disabled(textFindQuery.isEmpty)
+                                .help("Next match")
+                            }
+                            .padding(12)
+                        }
                         Button {
                             showJumpToLine.toggle()
                         } label: {
@@ -1062,6 +1037,17 @@ struct ContentView: View {
                         .buttonStyle(ActionButtonStyle(selected: showJumpToLine))
                         .disabled(source.isEmpty)
                         .help("Jump to line (⌘L)")
+                        .popover(isPresented: $showJumpToLine, arrowEdge: .bottom) {
+                            HStack(spacing: 8) {
+                                TextField("Line #", text: $jumpLineText)
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(width: 90)
+                                    .onSubmit(submitJumpToLine)
+                                Button("Go", action: submitJumpToLine)
+                                    .buttonStyle(ActionButtonStyle(primary: true))
+                            }
+                            .padding(12)
+                        }
                         Button { openTextWindow() } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                         }
