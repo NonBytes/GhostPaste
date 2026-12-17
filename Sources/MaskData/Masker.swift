@@ -52,6 +52,47 @@ enum Masker {
         (try? NSRegularExpression(pattern: pattern)).map { (kind, $0) }
     }
 
+    private static func isTokenChar(_ ch: Character) -> Bool {
+        ch.isASCII && (ch.isLetter || ch.isNumber || "._~+/=-".contains(ch))
+    }
+
+    private static func looksLikeTokenContinuation(_ s: Substring) -> Bool {
+        let hasDigit = s.contains { $0.isASCII && $0.isNumber }
+        let hasSymbol = s.contains { "._~+/=-".contains($0) }
+        let allUpper = s.count >= 8 && s.allSatisfy { $0.isASCII && $0.isUppercase }
+        return hasDigit || hasSymbol || allUpper
+    }
+
+    private static func extendedWrappedRange(_ range: Range<String.Index>, in text: String, kind: String) -> Range<String.Index> {
+        guard kind == "SECRET" || kind == "URL" else { return range }
+        let tail = text[range].reversed().prefix(while: isTokenChar)
+        guard tail.count >= 16 else { return range }
+        var end = range.upperBound
+        while end < text.endIndex {
+            var afterNewline = end
+            if text[afterNewline] == "\r" {
+                afterNewline = text.index(after: afterNewline)
+            }
+            guard afterNewline < text.endIndex, text[afterNewline] == "\n" else { break }
+            afterNewline = text.index(after: afterNewline)
+            var contEnd = afterNewline
+            while contEnd < text.endIndex, isTokenChar(text[contEnd]) {
+                contEnd = text.index(after: contEnd)
+            }
+            let cont = text[afterNewline..<contEnd]
+            guard !cont.isEmpty, looksLikeTokenContinuation(cont) else { break }
+            var afterSpaces = contEnd
+            while afterSpaces < text.endIndex, text[afterSpaces] == " " || text[afterSpaces] == "\t" {
+                afterSpaces = text.index(after: afterSpaces)
+            }
+            if afterSpaces < text.endIndex, text[afterSpaces] == "=" || text[afterSpaces] == ":" {
+                break
+            }
+            end = contEnd
+        }
+        return range.lowerBound..<end
+    }
+
     private static func countOccurrences(of needle: String, in haystack: String) -> Int {
         var count = 0
         var start = haystack.startIndex
@@ -110,8 +151,9 @@ enum Masker {
             for (kind, regex) in compiledRules {
                 for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
                     guard let range = Range(match.range, in: text) else { continue }
-                    let value = String(text[range])
-                    text.replaceSubrange(range, with: placeholder(value, kind: kind))
+                    let extended = extendedWrappedRange(range, in: text, kind: kind)
+                    let value = String(text[extended])
+                    text.replaceSubrange(extended, with: placeholder(value, kind: kind))
                 }
             }
         }

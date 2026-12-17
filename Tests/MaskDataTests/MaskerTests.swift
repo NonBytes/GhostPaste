@@ -150,3 +150,16 @@ import Testing
     }
     #expect(Masker.mask("ทดสอบ demo@example.com 0812345678", custom: "").text == "ทดสอบ [EMAIL_1] [PHONE_1]")
 }
+
+@Test func masksWrappedSecretAcrossNewlineWithoutEatingNextWord() {
+    let input = "ข้อความปกติ\nPASSWORD=EC7A1F8E20E0409B028BC4D003F9AAF9834C5318\n62A5482B519D8D43B2D41D77 ข้อความถัดไป"
+    let result = Masker.mask(input, custom: "")
+    #expect(result.text == "ข้อความปกติ\n[SECRET_1] ข้อความถัดไป")
+    #expect(!result.text.contains("62A5482B519D8D43B2D41D77"))
+}
+
+@Test func wrappedURLDoesNotSwallowOrdinaryProseOnNextLine() {
+    let input = "https://example.com/very/long/path/token12345678\nPlease check this link"
+    let result = Masker.mask(input, custom: "")
+    #expect(result.text == "[URL_1]\nPlease check this link")
+}
