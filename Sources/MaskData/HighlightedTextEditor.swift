@@ -71,37 +71,50 @@ final class ScrollSyncCoordinator: NSObject {
 
     @MainActor
     @discardableResult
-    func findText(_ query: String, forward: Bool = true) -> Bool {
-        guard !query.isEmpty else { return false }
+    func findText(_ query: String, forward: Bool = true) -> (current: Int, total: Int) {
+        guard !query.isEmpty else { return (0, 0) }
         let rightView = right?.documentView as? NSTextView
         let leftView = left?.documentView as? NSTextView
         let activeView: NSTextView? = (rightView?.window?.firstResponder === rightView) ? rightView : (leftView ?? rightView)
-        guard let targetView = activeView else { return false }
+        guard let targetView = activeView else { return (0, 0) }
 
         let ns = targetView.string as NSString
-        guard ns.length > 0 else { return false }
-        let sel = targetView.selectedRange()
-        let options: NSString.CompareOptions = forward ? [.caseInsensitive] : [.caseInsensitive, .backwards]
+        guard ns.length > 0 else { return (0, 0) }
+        var matches: [NSRange] = []
+        var searchLoc = 0
+        while searchLoc < ns.length {
+            let found = ns.range(of: query, options: [.caseInsensitive], range: NSRange(location: searchLoc, length: ns.length - searchLoc))
+            guard found.location != NSNotFound, found.length > 0 else { break }
+            matches.append(found)
+            searchLoc = NSMaxRange(found)
+        }
+        guard !matches.isEmpty else { return (0, 0) }
 
-        var found = NSRange(location: NSNotFound, length: 0)
+        let sel = targetView.selectedRange()
+        let chosenIndex: Int
         if forward {
-            let start = min(NSMaxRange(sel), ns.length)
-            found = ns.range(of: query, options: options, range: NSRange(location: start, length: ns.length - start))
-            if found.location == NSNotFound, start > 0 {
-                found = ns.range(of: query, options: options, range: NSRange(location: 0, length: start))
+            if let exact = matches.firstIndex(where: { $0 == sel }) {
+                chosenIndex = (exact + 1) % matches.count
+            } else if let next = matches.firstIndex(where: { $0.location >= NSMaxRange(sel) }) {
+                chosenIndex = next
+            } else {
+                chosenIndex = 0
             }
         } else {
-            let end = min(sel.location, ns.length)
-            found = ns.range(of: query, options: options, range: NSRange(location: 0, length: end))
-            if found.location == NSNotFound, end < ns.length {
-                found = ns.range(of: query, options: options, range: NSRange(location: end, length: ns.length - end))
+            if let exact = matches.firstIndex(where: { $0 == sel }) {
+                chosenIndex = (exact - 1 + matches.count) % matches.count
+            } else if let prev = matches.lastIndex(where: { $0.location < sel.location }) {
+                chosenIndex = prev
+            } else {
+                chosenIndex = matches.count - 1
             }
         }
-        guard found.location != NSNotFound else { return false }
+
+        let found = matches[chosenIndex]
         targetView.setSelectedRange(found)
         targetView.scrollRangeToVisible(found)
         targetView.showFindIndicator(for: found)
-        return true
+        return (chosenIndex + 1, matches.count)
     }
 
     @MainActor

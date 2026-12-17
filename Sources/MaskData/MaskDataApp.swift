@@ -707,6 +707,7 @@ struct ContentView: View {
     @AppStorage("syncTextScroll") private var syncTextScroll = true
     @State private var showTextFind = false
     @State private var textFindQuery = ""
+    @State private var findMatchStatus: (current: Int, total: Int) = (0, 0)
     @State private var showJumpToLine = false
     @State private var jumpLineText = ""
 
@@ -1012,15 +1013,30 @@ struct ContentView: View {
                         .popover(isPresented: $showTextFind, arrowEdge: .bottom) {
                             HStack(spacing: 8) {
                                 SearchField(prompt: "Find in text…", text: $textFindQuery)
-                                    .frame(width: 220)
-                                    .onSubmit { scrollSync.findText(textFindQuery, forward: true) }
-                                Button { scrollSync.findText(textFindQuery, forward: false) } label: {
+                                    .frame(width: 210)
+                                    .onSubmit {
+                                        findMatchStatus = scrollSync.findText(textFindQuery, forward: true)
+                                    }
+                                    .onChange(of: textFindQuery) { _, newValue in
+                                        findMatchStatus = scrollSync.findText(newValue, forward: true)
+                                    }
+                                if !textFindQuery.isEmpty {
+                                    Text("\(findMatchStatus.current)/\(findMatchStatus.total)")
+                                        .font(.caption.monospacedDigit().weight(.medium))
+                                        .foregroundStyle(findMatchStatus.total > 0 ? Theme.blue : .secondary)
+                                        .frame(minWidth: 32)
+                                }
+                                Button {
+                                    findMatchStatus = scrollSync.findText(textFindQuery, forward: false)
+                                } label: {
                                     Image(systemName: "chevron.up")
                                 }
                                 .buttonStyle(ActionButtonStyle())
                                 .disabled(textFindQuery.isEmpty)
                                 .help("Previous match")
-                                Button { scrollSync.findText(textFindQuery, forward: true) } label: {
+                                Button {
+                                    findMatchStatus = scrollSync.findText(textFindQuery, forward: true)
+                                } label: {
                                     Image(systemName: "chevron.down")
                                 }
                                 .buttonStyle(ActionButtonStyle())
@@ -1028,6 +1044,7 @@ struct ContentView: View {
                                 .help("Next match")
                             }
                             .padding(12)
+                            .presentationBackground(Color.white)
                         }
                         Button {
                             showJumpToLine.toggle()
@@ -1047,6 +1064,7 @@ struct ContentView: View {
                                     .buttonStyle(ActionButtonStyle(primary: true))
                             }
                             .padding(12)
+                            .presentationBackground(Color.white)
                         }
                         Button { openTextWindow() } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
