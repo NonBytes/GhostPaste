@@ -69,6 +69,74 @@ final class ScrollSyncCoordinator: NSObject {
         }
     }
 
+    @MainActor
+    @discardableResult
+    func findText(_ query: String, forward: Bool = true) -> Bool {
+        guard !query.isEmpty else { return false }
+        let rightView = right?.documentView as? NSTextView
+        let leftView = left?.documentView as? NSTextView
+        let activeView: NSTextView? = (rightView?.window?.firstResponder === rightView) ? rightView : (leftView ?? rightView)
+        guard let targetView = activeView else { return false }
+
+        let ns = targetView.string as NSString
+        guard ns.length > 0 else { return false }
+        let sel = targetView.selectedRange()
+        let options: NSString.CompareOptions = forward ? [.caseInsensitive] : [.caseInsensitive, .backwards]
+
+        var found = NSRange(location: NSNotFound, length: 0)
+        if forward {
+            let start = min(NSMaxRange(sel), ns.length)
+            found = ns.range(of: query, options: options, range: NSRange(location: start, length: ns.length - start))
+            if found.location == NSNotFound, start > 0 {
+                found = ns.range(of: query, options: options, range: NSRange(location: 0, length: start))
+            }
+        } else {
+            let end = min(sel.location, ns.length)
+            found = ns.range(of: query, options: options, range: NSRange(location: 0, length: end))
+            if found.location == NSNotFound, end < ns.length {
+                found = ns.range(of: query, options: options, range: NSRange(location: end, length: ns.length - end))
+            }
+        }
+        guard found.location != NSNotFound else { return false }
+        targetView.setSelectedRange(found)
+        targetView.scrollRangeToVisible(found)
+        targetView.showFindIndicator(for: found)
+        return true
+    }
+
+    @MainActor
+    func jumpToLine(_ line: Int) {
+        for view in [left?.documentView as? NSTextView, right?.documentView as? NSTextView].compactMap({ $0 }) {
+            let range = Self.lineRange(forOneBasedLine: line, in: view.string)
+            view.setSelectedRange(NSRange(location: range.location, length: 0))
+            view.scrollRangeToVisible(range)
+            if range.length > 0 {
+                view.showFindIndicator(for: range)
+            }
+        }
+    }
+
+    nonisolated static func lineRange(forOneBasedLine line: Int, in text: String) -> NSRange {
+        let ns = text as NSString
+        guard ns.length > 0 else { return NSRange(location: 0, length: 0) }
+        let targetLine = max(1, line)
+        var currentLine = 1
+        var lineStart = 0
+        var idx = 0
+        while idx < ns.length && currentLine < targetLine {
+            if ns.character(at: idx) == 0x0A {
+                currentLine += 1
+                lineStart = idx + 1
+            }
+            idx += 1
+        }
+        var lineEnd = lineStart
+        while lineEnd < ns.length && ns.character(at: lineEnd) != 0x0A {
+            lineEnd += 1
+        }
+        return NSRange(location: lineStart, length: max(0, lineEnd - lineStart))
+    }
+
     static func syncedY(sourceOffset: CGFloat, sourceMax: CGFloat, targetMax: CGFloat) -> CGFloat {
         guard sourceMax > 0, targetMax > 0 else { return 0 }
         let fraction = min(1, max(0, sourceOffset / sourceMax))

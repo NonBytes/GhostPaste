@@ -43,6 +43,48 @@ final class ImagePanNSScrollView: NSScrollView {
 }
 
 private final class ImagePanHostingView<Content: View>: NSHostingView<Content> {
+    private var spacePanning = false
+
+    private var isSpaceHeld: Bool {
+        !(window?.firstResponder is NSTextView)
+            && CGEventSource.keyState(.combinedSessionState, key: 49)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if isSpaceHeld, bounds.contains(convert(point, from: superview)) {
+            return self
+        }
+        return super.hitTest(point)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if isSpaceHeld {
+            spacePanning = true
+            NSCursor.closedHand.push()
+            enclosingScrollView?.rightMouseDown(with: event)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if spacePanning {
+            enclosingScrollView?.rightMouseDragged(with: event)
+            return
+        }
+        super.mouseDragged(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if spacePanning {
+            spacePanning = false
+            NSCursor.pop()
+            enclosingScrollView?.rightMouseUp(with: event)
+            return
+        }
+        super.mouseUp(with: event)
+    }
+
     override func rightMouseDown(with event: NSEvent) {
         enclosingScrollView?.rightMouseDown(with: event)
     }

@@ -799,6 +799,7 @@ struct ImageWorkspace: View {
     @Bindable var session: ImageSession
     @Binding var mode: WorkspaceMode
     @Binding var detectNames: Bool
+    @Binding var smartNaming: Bool
     let custom: String
     let rules: [RegexRule]
     let words: () -> Void
@@ -932,7 +933,7 @@ struct ImageWorkspace: View {
                 }.frame(maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Label("Left drag to mask • Right drag to pan", systemImage: "rectangle.dashed")
+                        Label("Left drag to mask • Right drag or Space+drag to pan", systemImage: "rectangle.dashed")
                         Spacer()
                         Slider(value: $session.zoom, in: 1...5).frame(width: 110).accessibilityLabel("Zoom")
                         Button("Fit", systemImage: "arrow.down.right.and.arrow.up.left") { session.zoom = 1 }
@@ -966,7 +967,12 @@ struct ImageWorkspace: View {
                         .padding(4).background(.white, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border.opacity(0.7)))
                     }
-                    Toggle("Detect names & orgs (on-device)", isOn: $detectNames).toggleStyle(ThemeToggleStyle())
+                    HStack(spacing: 10) {
+                        Toggle("Detect names & orgs (on-device)", isOn: $detectNames).toggleStyle(ThemeToggleStyle())
+                        Toggle("Auto Name", isOn: $smartNaming)
+                            .toggleStyle(ThemeToggleStyle())
+                            .help("Automatically name placeholders from surrounding config keys (e.g. DB_SERVER)")
+                    }
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Custom masking").font(.headline)
@@ -1018,8 +1024,8 @@ struct ImageWorkspace: View {
             return true
         } isTargeted: { targeted = $0 }
         .focusable()
-        .onKeyPress(.delete) { removeSelectedManualBox() }
-        .onKeyPress(.deleteForward) { removeSelectedManualBox() }
+        .onKeyPress(.delete) { removeSelectedBox() }
+        .onKeyPress(.deleteForward) { removeSelectedBox() }
         .onKeyPress(.escape) {
             guard selected != nil else { return .ignored }
             selected = nil
@@ -1063,13 +1069,12 @@ struct ImageWorkspace: View {
         session.load(pb.data(forType: .png) ?? pb.data(forType: .tiff), custom: custom, rules: rules, detectNames: detectNames)
     }
 
-    private func removeSelectedManualBox() -> KeyPress.Result {
+    private func removeSelectedBox() -> KeyPress.Result {
         guard let selected,
-              let index = session.boxes.firstIndex(where: { $0.id == selected && $0.label == "Manual" }) else {
+              session.boxes.contains(where: { $0.id == selected }) else {
             return .ignored
         }
-        session.boxes.remove(at: index)
-        self.selected = nil
+        removeBoxes(ids: [selected])
         return .handled
     }
 

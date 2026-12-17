@@ -697,6 +697,10 @@ struct ContentView: View {
     @State private var cachedProjectPNGs: [ObjectIdentifier: Data] = [:]
     @State private var scrollSync = ScrollSyncCoordinator()
     @AppStorage("syncTextScroll") private var syncTextScroll = true
+    @State private var showTextFind = false
+    @State private var textFindQuery = ""
+    @State private var showJumpToLine = false
+    @State private var jumpLineText = ""
 
     var body: some View {
         MenuActions.shared.sharedActions = SharedActions(
@@ -813,6 +817,7 @@ struct ContentView: View {
                 session: session,
                 mode: $mode,
                 detectNames: $prefs.detectNames,
+                smartNaming: $prefs.smartPlaceholderNaming,
                 custom: prefs.custom,
                 rules: prefs.regexRules,
                 words: openWordsWindow,
@@ -955,6 +960,59 @@ struct ContentView: View {
                 trailingTitle: "Automatic detection") {
                     Text(prefs.automatic ? "Enabled" : "Disabled")
                 }
+
+            if showTextFind || showJumpToLine {
+                HStack(spacing: 10) {
+                    if showTextFind {
+                        SearchField(prompt: "Find in text…", text: $textFindQuery)
+                            .frame(maxWidth: 260)
+                            .onSubmit { scrollSync.findText(textFindQuery, forward: true) }
+                        Button { scrollSync.findText(textFindQuery, forward: false) } label: {
+                            Image(systemName: "chevron.up")
+                        }
+                        .buttonStyle(ActionButtonStyle())
+                        .disabled(textFindQuery.isEmpty)
+                        .help("Previous match")
+                        Button { scrollSync.findText(textFindQuery, forward: true) } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .buttonStyle(ActionButtonStyle())
+                        .disabled(textFindQuery.isEmpty)
+                        .help("Next match")
+                    }
+                    if showJumpToLine {
+                        TextField("Line #", text: $jumpLineText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
+                            .onSubmit {
+                                if let line = Int(jumpLineText.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                                    scrollSync.jumpToLine(line)
+                                }
+                                showJumpToLine = false
+                            }
+                        Button("Go") {
+                            if let line = Int(jumpLineText.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                                scrollSync.jumpToLine(line)
+                            }
+                            showJumpToLine = false
+                        }
+                        .buttonStyle(ActionButtonStyle())
+                    }
+                    Spacer()
+                    Button {
+                        showTextFind = false
+                        showJumpToLine = false
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(ActionButtonStyle())
+                    .keyboardShortcut(.escape, modifiers: [])
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
+            }
 
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -1106,6 +1164,21 @@ struct ContentView: View {
             .frame(maxHeight: .infinity)
         }
         .padding(24)
+        .background {
+            Group {
+                Button("") {
+                    showTextFind.toggle()
+                    if !showTextFind { textFindQuery = "" }
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                Button("") {
+                    showJumpToLine.toggle()
+                }
+                .keyboardShortcut("l", modifiers: .command)
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0)
+        }
         .frame(minWidth: 1220, minHeight: 780)
         .background(Theme.background)
         .tint(Theme.blue)

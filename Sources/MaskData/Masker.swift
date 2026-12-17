@@ -67,7 +67,7 @@ enum Masker {
         ("SECRET", #"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+"#),
         // Letters-only boundaries (not \b) so keys like FORM_PASSWORD or AUTO_LOGIN_PASSWORD
         // still match; \b fails there because "_" counts as a word character.
-        ("SECRET", #"(?i)(?<![A-Za-z])(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|authorization|cookie|set-cookie)(?![A-Za-z])["']?\s*[:=]\s*((?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+))"#),
+        ("SECRET", #"(?i)(?<![A-Za-z])(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|db[_-]?pass(?:word)?|token|password|passwd|secret|authorization|cookie|set-cookie)(?![A-Za-z])["']?\s*[:=]\s*((?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+))"#),
         ("SECRET", #"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16})\b"#),
         ("SECRET", #"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"#),
         // Versioned encrypted blobs, e.g. "v2:E78dlQqhx..." config values.
@@ -103,6 +103,25 @@ enum Masker {
         let hasSymbol = s.contains { "._~+/=-".contains($0) }
         let allUpper = s.count >= 8 && s.allSatisfy { $0.isASCII && $0.isUppercase }
         return hasDigit || hasSymbol || allUpper
+    }
+
+    static func isValidThaiNationalID(_ raw: String) -> Bool {
+        let digits = raw.compactMap(\.wholeNumberValue)
+        guard digits.count == 13 else { return false }
+        let sum = (0..<12).reduce(0) { $0 + digits[$1] * (13 - $1) }
+        let check = (11 - (sum % 11)) % 10
+        return digits[12] == check
+    }
+
+    private static func unquotedRangeIfNeeded(_ range: Range<String.Index>, in text: String, kind: String) -> Range<String.Index> {
+        guard kind == "SECRET" else { return range }
+        let slice = text[range]
+        guard slice.count >= 2,
+              let first = slice.first, let last = slice.last,
+              (first == "\"" && last == "\"") || (first == "'" && last == "'") else {
+            return range
+        }
+        return text.index(after: range.lowerBound)..<text.index(before: range.upperBound)
     }
 
     private static func extendedWrappedRange(_ range: Range<String.Index>, in text: String, kind: String) -> Range<String.Index> {
@@ -297,9 +316,12 @@ enum Masker {
                     let targetNSRange = (match.numberOfRanges > 1 && match.range(at: 1).location != NSNotFound)
                         ? match.range(at: 1)
                         : match.range
-                    guard let range = Range(targetNSRange, in: text) else { continue }
+                    guard let rawRange = Range(targetNSRange, in: text) else { continue }
+                    let range = unquotedRangeIfNeeded(rawRange, in: text, kind: kind)
                     let extended = extendedWrappedRange(range, in: text, kind: kind)
                     let value = String(text[extended])
+                    if kind == "ID", !isValidThaiNationalID(value) { continue }
+                    guard !value.isEmpty else { continue }
                     let replacement = placeholder(value, kind: kind, at: extended.lowerBound)
                     text.replaceSubrange(extended, with: replacement)
                 }
@@ -382,6 +404,24 @@ enum Masker {
 
     /// Restores masked placeholders in an AI reply back to their original values in a single pass
     /// so restored values that themselves resemble placeholders are never double-substituted.
+    private static let placeholderTokenRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"\[[A-Z][A-Z0-9_]*_[0-9]+\]"#
+    )
+
+    static func unresolvedPlaceholders(in text: String) -> [String] {
+        guard let regex = placeholderTokenRegex, !text.isEmpty else { return [] }
+        var seen: Set<String> = []
+        var result: [String] = []
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(match.range, in: text) else { continue }
+            let token = String(text[range])
+            if seen.insert(token).inserted {
+                result.append(token)
+            }
+        }
+        return result
+    }
+
     static func unmaskReply(_ reply: String, using mappings: [UnmaskMapping]) -> UnmaskReplyResult {
         var lookup: [String: String] = [:]
         for item in mappings where !item.placeholder.isEmpty && !item.original.isEmpty {
