@@ -805,6 +805,7 @@ struct ContentView: View {
     }
 
     private func handleModeChange(_ newMode: WorkspaceMode) {
+        if newMode != .image { session.syncCurrentSlotFromSession() }
         if newMode != .text { MenuActions.shared.textActions = nil }
         if newMode != .image { MenuActions.shared.imageActions = nil }
         if newMode == .image {
@@ -1265,10 +1266,14 @@ struct ContentView: View {
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
         switch targetMode {
         case .image:
-            session.syncCurrentSlotFromSession()
-            let allBoxes = session.projectImages.isEmpty
-                ? session.boxes
-                : session.projectImages.flatMap(\.boxes)
+            let allBoxes: [RedactionBox]
+            if session.projectImages.isEmpty {
+                allBoxes = session.boxes
+            } else {
+                allBoxes = session.projectImages.enumerated().flatMap { idx, slot in
+                    idx == session.activeProjectImageIndex ? session.boxes : slot.boxes
+                }
+            }
             let labels = RedactionBox.placeholderLabels(
                 for: allBoxes,
                 reservedPlaceholders: session.reservedPlaceholders,
