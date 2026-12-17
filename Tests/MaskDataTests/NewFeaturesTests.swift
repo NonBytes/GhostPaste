@@ -393,6 +393,7 @@ final class NewFeaturesTests: XCTestCase {
         XCTAssertEqual(loaded, project)
 
         let exported = try ProjectStore.exportData(project)
+        XCTAssertTrue(exported.starts(with: Data("GPZ1".utf8)))
         let imported = try ProjectStore.importProject(from: exported)
         XCTAssertEqual(imported, project)
 

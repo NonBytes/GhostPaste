@@ -78,13 +78,11 @@ enum ProjectStore {
         guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
             return []
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         return files
             .filter { $0.pathExtension == "ghostpaste" }
             .compactMap { url -> ProjectSummary? in
                 guard let data = try? Data(contentsOf: url),
-                      let project = try? decoder.decode(GhostPasteProject.self, from: data) else {
+                      let project = try? importProject(from: data) else {
                     return nil
                 }
                 return ProjectSummary(
@@ -104,17 +102,28 @@ enum ProjectStore {
         try? FileManager.default.removeItem(at: file)
     }
 
+    private static let compressedMagic = Data("GPZ1".utf8)
+
     static func exportData(_ project: GhostPasteProject) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        return try encoder.encode(project)
+        let jsonData = try encoder.encode(project)
+        let compressed = try (jsonData as NSData).compressed(using: .lzfse) as Data
+        return compressedMagic + compressed
     }
 
     static func importProject(from data: Data) throws -> GhostPasteProject {
+        let jsonData: Data
+        if data.starts(with: compressedMagic) {
+            let payload = data.dropFirst(compressedMagic.count)
+            jsonData = try (payload as NSData).decompressed(using: .lzfse) as Data
+        } else {
+            jsonData = data
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(GhostPasteProject.self, from: data)
+        return try decoder.decode(GhostPasteProject.self, from: jsonData)
     }
 
     static func pngData(from image: CGImage) -> Data? {
