@@ -41,6 +41,7 @@ struct ImageActions {
 struct SharedActions {
     let manageWords: () -> Void
     let regexRules: () -> Void
+    let openSettings: () -> Void
 }
 
 @MainActor
@@ -120,7 +121,22 @@ final class AppPreferences {
     var hideDockIcon: Bool {
         didSet {
             UserDefaults.standard.set(hideDockIcon, forKey: "hideDockIcon")
-            applyDockPolicy()
+            applyDockPolicy(keepWindowsFront: true)
+        }
+    }
+    var showQuickMaskHUD: Bool {
+        didSet {
+            UserDefaults.standard.set(showQuickMaskHUD, forKey: "showQuickMaskHUD")
+        }
+    }
+    var defaultPDFResolution: PDFResolutionOption {
+        didSet {
+            UserDefaults.standard.set(defaultPDFResolution.rawValue, forKey: "defaultPDFResolution")
+        }
+    }
+    var defaultExportSuffix: String {
+        didSet {
+            UserDefaults.standard.set(defaultExportSuffix, forKey: "defaultExportSuffix")
         }
     }
 
@@ -131,6 +147,10 @@ final class AppPreferences {
         self.quickMaskHotkey = savedHotkey ?? .ctrlOptionM
         self.launchAtLogin = UserDefaults.standard.bool(forKey: "launchAtLogin")
         self.hideDockIcon = UserDefaults.standard.bool(forKey: "hideDockIcon")
+        self.showQuickMaskHUD = UserDefaults.standard.object(forKey: "showQuickMaskHUD") as? Bool ?? true
+        let savedRes = UserDefaults.standard.integer(forKey: "defaultPDFResolution")
+        self.defaultPDFResolution = PDFResolutionOption(rawValue: savedRes) ?? .original
+        self.defaultExportSuffix = UserDefaults.standard.string(forKey: "defaultExportSuffix") ?? "-redacted"
         if save {
             let loaded = RulesStore.load()
             self.custom = loaded.custom
@@ -138,8 +158,11 @@ final class AppPreferences {
         }
     }
 
-    func applyDockPolicy() {
+    func applyDockPolicy(keepWindowsFront: Bool = false) {
         NSApplication.shared.setActivationPolicy(hideDockIcon ? .accessory : .regular)
+        if keepWindowsFront {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        }
     }
 
     func applyQuickMaskHotkey() {
@@ -164,7 +187,7 @@ final class AppPreferences {
             pasteboard.setString(result.text, forType: .string)
             let count = result.counts.values.reduce(0, +)
             lastQuickMaskCount = count
-            if showHUD {
+            if showHUD && showQuickMaskHUD {
                 QuickMaskHUD.shared.show(count > 0 ? "Masked \(count) value\(count == 1 ? "" : "s")" : "No sensitive data found")
             }
             return count
@@ -177,7 +200,7 @@ final class AppPreferences {
             return nil
         }
         lastQuickMaskCount = nil
-        if showHUD {
+        if showHUD && showQuickMaskHUD {
             QuickMaskHUD.shared.show("Clipboard is empty", isWarning: true)
         }
         return nil
@@ -216,7 +239,7 @@ final class AppPreferences {
             pasteboard.setData(png, forType: .png)
         }
         lastQuickMaskCount = result.count
-        if showHUD {
+        if showHUD && showQuickMaskHUD {
             QuickMaskHUD.shared.show(result.count > 0 ? "Masked \(result.count) area\(result.count == 1 ? "" : "s")" : "No sensitive data found")
         }
         return result.count
@@ -311,6 +334,11 @@ struct RedactLensApp: App {
                 }
                 .disabled(updater.checking)
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { MenuActions.shared.sharedActions?.openSettings() }
+                    .keyboardShortcut(",", modifiers: [.command])
+                    .disabled(MenuActions.shared.sharedActions == nil)
+            }
             CommandMenu("Actions") {
                 Button("Paste from Clipboard") { MenuActions.shared.textActions?.paste() }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
@@ -350,41 +378,29 @@ struct RedactLensApp: App {
             }
         }
         MenuBarExtra("RedactLens", systemImage: "eye.slash.circle") {
-            Button(prefs.isQuickMasking ? "Masking Clipboard…" : "Mask Clipboard") {
+            Button("Mask Clipboard (\(prefs.quickMaskHotkey.title))") {
                 prefs.maskClipboard(showHUD: true)
             }
             .disabled(prefs.isQuickMasking)
             Button("Undo Last Quick Mask") {
-                if prefs.undoLastQuickMask() {
+                if prefs.undoLastQuickMask(), prefs.showQuickMaskHUD {
                     QuickMaskHUD.shared.show("Restored previous clipboard")
                 }
             }
             .disabled(!prefs.canUndoQuickMask)
-            Menu("Global Hotkey (\(prefs.quickMaskHotkey.title))") {
-                ForEach(QuickMaskHotkey.allCases) { option in
-                    Button {
-                        prefs.quickMaskHotkey = option
-                    } label: {
-                        if prefs.quickMaskHotkey == option {
-                            Label(option.title, systemImage: "checkmark")
-                        } else {
-                            Text(option.title)
-                        }
-                    }
-                }
-            }
             if let count = prefs.lastQuickMaskCount {
                 Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
             }
-            Divider()
-            Toggle("Launch at Login", isOn: $prefs.launchAtLogin)
-            Toggle("Hide Dock Icon", isOn: $prefs.hideDockIcon)
             Divider()
             Button("Show RedactLens") {
                 NSApplication.shared.activate(ignoringOtherApps: true)
                 for window in NSApplication.shared.windows where window.canBecomeMain {
                     window.makeKeyAndOrderFront(nil)
                 }
+            }
+            Button("Settings…") {
+                NSApplication.shared.activate(ignoringOtherApps: true)
+                MenuActions.shared.sharedActions?.openSettings()
             }
             Divider()
             Button("Quit RedactLens") {
@@ -442,6 +458,7 @@ struct ContentView: View {
     @State private var source = ""
     @State private var wordsWindow: NSWindow?
     @State private var regexWindow: NSWindow?
+    @State private var settingsWindow: NSWindow?
     @State private var textWindow: NSWindow?
     @State private var editedOutput: String?
     @State private var copied = false
@@ -466,7 +483,11 @@ struct ContentView: View {
     @AppStorage("syncTextScroll") private var syncTextScroll = true
 
     var body: some View {
-        MenuActions.shared.sharedActions = SharedActions(manageWords: openWordsWindow, regexRules: openRegexWindow)
+        MenuActions.shared.sharedActions = SharedActions(
+            manageWords: openWordsWindow,
+            regexRules: openRegexWindow,
+            openSettings: openSettingsWindow
+        )
         return VStack(spacing: 0) {
             if let update = updater.availableUpdate, !updater.dismissed {
                 HStack(spacing: 10) {
@@ -786,6 +807,24 @@ struct ContentView: View {
         window.center()
         window.makeKeyAndOrderFront(nil)
         wordsWindow = window
+    }
+
+    private func openSettingsWindow() {
+        if let settingsWindow {
+            settingsWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
+                              styleMask: [.titled, .closable, .miniaturizable],
+                              backing: .buffered, defer: false)
+        window.title = "Settings"
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView:
+            SettingsView(prefs: prefs, openWords: openWordsWindow, openRegex: openRegexWindow)
+                .preferredColorScheme(.light))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        settingsWindow = window
     }
 
     private func editor(_ binding: Binding<String>) -> some View {
@@ -1150,6 +1189,17 @@ struct WorkspaceHeader: View {
                 modeButton("Image", symbol: "photo", image: true)
             }.padding(4).background(.white, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border.opacity(0.7)))
+            Button { MenuActions.shared.sharedActions?.openSettings() } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 36)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.7)))
+            }
+            .buttonStyle(.plain)
+            .help("Settings (⌘,)")
+            .accessibilityLabel("Settings")
         }
     }
 

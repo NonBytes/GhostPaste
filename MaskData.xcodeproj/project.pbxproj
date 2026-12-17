@@ -13,6 +13,7 @@
 		1733DD14AF4E6A0B3208F4C8 /* readme-text-preview.png in Resources */ = {isa = PBXBuildFile; fileRef = 1AAFA481D416B5E825930F2D /* readme-text-preview.png */; };
 		17B8991F1D9759B71F6BBFCB /* ImageRedactionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60C6443917AE4653B57815E9 /* ImageRedactionTests.swift */; };
 		2809BC13CCA1A670288F71E5 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E334E134AB90A14756473EEF /* UpdateChecker.swift */; };
+		29E11DF21FCB586904B9E97B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB810E9EB0C413FFD734C2F9 /* SettingsView.swift */; };
 		4E57107AD6AC926FBF93E4B0 /* RegexRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7443734A9080B444A02ED640 /* RegexRule.swift */; };
 		58F933C2DEAFEB65046981CB /* CustomWordsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BFF78BD2578C17910CE0A73 /* CustomWordsView.swift */; };
 		60A400464A386020797BCB37 /* TextMaskSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD28A48ADB92A07D67168138 /* TextMaskSession.swift */; };
@@ -78,6 +79,7 @@
 		9E257B52DBED5F5A80A53699 /* RedactLens.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RedactLens.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B0023043A1EC233ADA94212A /* TextMaskSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextMaskSessionTests.swift; sourceTree = "<group>"; };
 		C98ADD864CC576380CA2C600 /* RulesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesStore.swift; sourceTree = "<group>"; };
+		CB810E9EB0C413FFD734C2F9 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		D687B1380B37390657339FEF /* MaskDataTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MaskDataTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D7B8944034BFA9632521811F /* QuickMaskHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickMaskHUD.swift; sourceTree = "<group>"; };
 		DDA5534FC25C813CC5FB7BA6 /* RegexRulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegexRulesView.swift; sourceTree = "<group>"; };
@@ -119,6 +121,7 @@
 				7443734A9080B444A02ED640 /* RegexRule.swift */,
 				DDA5534FC25C813CC5FB7BA6 /* RegexRulesView.swift */,
 				C98ADD864CC576380CA2C600 /* RulesStore.swift */,
+				CB810E9EB0C413FFD734C2F9 /* SettingsView.swift */,
 				FD28A48ADB92A07D67168138 /* TextMaskSession.swift */,
 				268496478D70E9105C7D0205 /* UndoRedoStack.swift */,
 				E334E134AB90A14756473EEF /* UpdateChecker.swift */,
@@ -269,6 +272,7 @@
 				4E57107AD6AC926FBF93E4B0 /* RegexRule.swift in Sources */,
 				C0DCC8643951FE66383AF967 /* RegexRulesView.swift in Sources */,
 				C0273B9FA72A77BE18D05C6F /* RulesStore.swift in Sources */,
+				29E11DF21FCB586904B9E97B /* SettingsView.swift in Sources */,
 				60A400464A386020797BCB37 /* TextMaskSession.swift in Sources */,
 				E4F9AD7970D81C1299533E83 /* UndoRedoStack.swift in Sources */,
 				2809BC13CCA1A670288F71E5 /* UpdateChecker.swift in Sources */,

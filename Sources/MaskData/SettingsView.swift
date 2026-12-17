@@ -1,0 +1,124 @@
+import SwiftUI
+
+enum PDFResolutionOption: Int, CaseIterable, Identifiable {
+    case original = 0
+    case balanced = 1
+    case compact = 2
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .original: "Original (100%)"
+        case .balanced: "Balanced (75%)"
+        case .compact: "Compact (50%)"
+        }
+    }
+
+    var scale: CGFloat {
+        switch self {
+        case .original: 1.0
+        case .balanced: 0.75
+        case .compact: 0.5
+        }
+    }
+}
+
+struct SettingsView: View {
+    @Bindable var prefs: AppPreferences
+    let openWords: () -> Void
+    let openRegex: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Settings").font(.title2.bold())
+                    Text("Configure Menu Bar Quick Mask, detection defaults, and export options.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                sectionCard(title: "Menu Bar & Quick Mask", systemImage: "eye.slash.circle") {
+                    Toggle("Launch at Login (hides Dock icon)", isOn: $prefs.launchAtLogin)
+                        .toggleStyle(ThemeToggleStyle())
+                    Toggle("Hide Dock Icon", isOn: $prefs.hideDockIcon)
+                        .toggleStyle(ThemeToggleStyle())
+                    HStack {
+                        Text("Global Hotkey").font(.callout)
+                        Spacer()
+                        Picker("Global Hotkey", selection: $prefs.quickMaskHotkey) {
+                            ForEach(QuickMaskHotkey.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 130)
+                    }
+                    Toggle("Show floating HUD after Quick Mask", isOn: $prefs.showQuickMaskHUD)
+                        .toggleStyle(ThemeToggleStyle())
+                }
+
+                sectionCard(title: "Detection & Rules", systemImage: "checklist") {
+                    Toggle("Auto-detect personal data & secrets", isOn: $prefs.automatic)
+                        .toggleStyle(ThemeToggleStyle())
+                    Toggle("Detect names & orgs (on-device)", isOn: $prefs.detectNames)
+                        .toggleStyle(ThemeToggleStyle())
+                    Toggle("Save custom words & regex locally", isOn: $prefs.saveRulesLocally)
+                        .toggleStyle(ThemeToggleStyle())
+                    Divider()
+                    HStack(spacing: 8) {
+                        Button("Manage Words…", action: openWords)
+                            .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        Button("Regex Rules…", action: openRegex)
+                            .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 8)
+                        Button("Import…") { prefs.importRulesProfile() }
+                            .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        Button("Export…") { prefs.exportRulesProfile() }
+                            .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(ActionButtonStyle())
+                }
+
+                sectionCard(title: "Export Defaults", systemImage: "square.and.arrow.up") {
+                    HStack {
+                        Text("Default PDF resolution").font(.callout)
+                        Spacer()
+                        Picker("Default PDF resolution", selection: $prefs.defaultPDFResolution) {
+                            ForEach(PDFResolutionOption.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 165)
+                    }
+                    HStack {
+                        Text("Batch PNG filename suffix").font(.callout)
+                        Spacer()
+                        TextField("-redacted", text: $prefs.defaultExportSuffix)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 165)
+                    }
+                }
+            }
+            .padding(24)
+        }
+        .frame(width: 560, height: 560)
+        .background(Theme.background)
+        .tint(Theme.blue)
+    }
+
+    private func sectionCard<Content: View>(title: String, systemImage: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: systemImage)
+                .font(.headline)
+            VStack(alignment: .leading, spacing: 10) {
+                content()
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border.opacity(0.8)))
+    }
+}

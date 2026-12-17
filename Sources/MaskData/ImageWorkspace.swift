@@ -509,7 +509,11 @@ struct ImageNotice: Equatable {
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "redacted.pdf"
         let scalePopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 170, height: 26), pullsDown: false)
-        scalePopup.addItems(withTitles: ["Original (100%)", "Balanced (75%)", "Compact (50%)"])
+        scalePopup.addItems(withTitles: PDFResolutionOption.allCases.map(\.title))
+        let defaultRes = UserDefaults.standard.integer(forKey: "defaultPDFResolution")
+        if defaultRes >= 0 && defaultRes < PDFResolutionOption.allCases.count {
+            scalePopup.selectItem(at: defaultRes)
+        }
         panel.accessoryView = exportAccessory("PDF resolution:", control: scalePopup)
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         let selectedScale: CGFloat = [1.0, 0.75, 0.5][max(0, min(2, scalePopup.indexOfSelectedItem))]
@@ -559,7 +563,8 @@ struct ImageNotice: Equatable {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
-        let suffixField = NSTextField(string: "-redacted")
+        let defaultSuffix = UserDefaults.standard.string(forKey: "defaultExportSuffix") ?? "-redacted"
+        let suffixField = NSTextField(string: defaultSuffix)
         suffixField.frame = NSRect(x: 0, y: 0, width: 150, height: 22)
         suffixField.placeholderString = "-redacted"
         panel.accessoryView = exportAccessory("Filename suffix:", control: suffixField)
