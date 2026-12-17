@@ -43,6 +43,8 @@ struct ImageNotice: Equatable {
     var image: CGImage?
     var renderedPreview: CGImage?
     var reservedPlaceholders: [String: String] = [:]
+    @ObservationIgnored var onBeforeReplace: () -> Void = {}
+    @ObservationIgnored var onCommitExport: () -> Void = {}
     private var previewGeneration = UUID()
     private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var previewRendering = false
@@ -283,6 +285,7 @@ struct ImageNotice: Equatable {
     }
 
     private func load(_ source: ImageInput, custom: String, rules: [RegexRule], detectNames: Bool = false) {
+        onBeforeReplace()
         let token = UUID()
         loadGeneration = token
         exportRevision = UUID()

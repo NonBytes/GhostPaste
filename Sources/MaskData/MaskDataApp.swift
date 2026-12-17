@@ -688,7 +688,11 @@ struct ContentView: View {
         if newMode != .text { MenuActions.shared.textActions = nil }
         if newMode != .image { MenuActions.shared.imageActions = nil }
         if newMode == .image {
+            commitModeMappings(.text)
             session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
+        } else if newMode == .text {
+            commitModeMappings(.image)
+            masking.update(maskInput)
         } else if newMode == .unmask {
             let mappings = combinedWorkspaceMappings()
             if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
@@ -733,6 +737,8 @@ struct ContentView: View {
 
     private func handleAppear() {
         wireProjects()
+        session.onBeforeReplace = { commitModeMappings(.image) }
+        session.onCommitExport = { commitModeMappings(.image) }
         masking.update(maskInput)
         scrollSync.isEnabled = syncTextScroll
         let files = RedactLensAppDelegate.consumePendingURLs()
@@ -865,6 +871,7 @@ struct ContentView: View {
                     editedOutput = nil
                     excluded.removeAll()
                     copied = false
+                    prefs.lastUnmaskMappings = []
                     if NSPasteboard.general.changeCount == clipboardChange {
                         NSPasteboard.general.clearContents()
                     }
@@ -896,6 +903,7 @@ struct ContentView: View {
     }
 
     private func pasteFromClipboard() {
+        commitModeMappings(.text)
         excluded.removeAll()
         source = NSPasteboard.general.string(forType: .string) ?? ""
     }
@@ -910,23 +918,19 @@ struct ContentView: View {
         NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
         clipboardChange = NSPasteboard.general.changeCount
         copied = true
-        let mappings = mappingsForMode(.text)
-        if !mappings.isEmpty { prefs.lastUnmaskMappings = mappings }
+        commitModeMappings(.text)
     }
 
-    private func reservedPlaceholders(for targetMode: WorkspaceMode) -> [String: String] {
-        Dictionary(
-            mappingsForMode(targetMode).map { ($0.placeholder, $0.original) },
-            uniquingKeysWith: { first, _ in first }
-        )
+    private func commitModeMappings(_ sourceMode: WorkspaceMode) {
+        let additions = mappingsForMode(sourceMode)
+        guard !additions.isEmpty else { return }
+        prefs.lastUnmaskMappings = mergeMappings(prefs.lastUnmaskMappings, adding: additions)
     }
 
-    private func combinedWorkspaceMappings() -> [UnmaskMapping] {
+    private func mergeMappings(_ base: [UnmaskMapping], adding additions: [UnmaskMapping]) -> [UnmaskMapping] {
         var indexByPlaceholder: [String: Int] = [:]
         var merged: [UnmaskMapping] = []
-        let activeItems = mappingsForMode(.text) + mappingsForMode(.image)
-        let items = activeItems.isEmpty ? prefs.lastUnmaskMappings : activeItems + prefs.lastUnmaskMappings
-        for item in items {
+        for item in base + additions {
             if let idx = indexByPlaceholder[item.placeholder] {
                 if !item.source.isEmpty,
                    merged[idx].source != item.source,
@@ -941,6 +945,19 @@ struct ContentView: View {
             }
         }
         return merged
+    }
+
+    private func reservedPlaceholders(for targetMode: WorkspaceMode) -> [String: String] {
+        Dictionary(
+            (prefs.lastUnmaskMappings + mappingsForMode(targetMode)).map { ($0.placeholder, $0.original) },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    private func combinedWorkspaceMappings() -> [UnmaskMapping] {
+        let activeItems = mappingsForMode(.text) + mappingsForMode(.image)
+        if activeItems.isEmpty { return prefs.lastUnmaskMappings }
+        return mergeMappings(prefs.lastUnmaskMappings, adding: activeItems)
     }
 
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
