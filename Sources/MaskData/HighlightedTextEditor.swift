@@ -54,6 +54,21 @@ final class ScrollSyncCoordinator: NSObject {
         }
     }
 
+    @MainActor
+    func scrollToTop() {
+        Task { @MainActor in
+            await Task.yield()
+            if let leftView = left?.documentView as? NSTextView {
+                leftView.setSelectedRange(NSRange(location: 0, length: 0))
+                leftView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+            }
+            if let rightView = right?.documentView as? NSTextView {
+                rightView.setSelectedRange(NSRange(location: 0, length: 0))
+                rightView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+            }
+        }
+    }
+
     static func syncedY(sourceOffset: CGFloat, sourceMax: CGFloat, targetMax: CGFloat) -> CGFloat {
         guard sourceMax > 0, targetMax > 0 else { return 0 }
         let fraction = min(1, max(0, sourceOffset / sourceMax))

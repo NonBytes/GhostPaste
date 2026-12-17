@@ -706,6 +706,11 @@ struct ContentView: View {
         )
         return mainShell
             .onChange(of: syncTextScroll) { scrollSync.isEnabled = syncTextScroll }
+            .onChange(of: source) { oldValue, newValue in
+                if oldValue.isEmpty && !newValue.isEmpty {
+                    scrollSync.scrollToTop()
+                }
+            }
             .onChange(of: maskInput) {
                 masking.update(maskInput)
                 if !source.isEmpty || !excluded.isEmpty || projects.activeProjectID != nil {
@@ -1117,6 +1122,7 @@ struct ContentView: View {
         commitModeMappings(.text)
         excluded.removeAll()
         source = NSPasteboard.general.string(forType: .string) ?? ""
+        scrollSync.scrollToTop()
     }
 
     private func copyOriginalText() {
