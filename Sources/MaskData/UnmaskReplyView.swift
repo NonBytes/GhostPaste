@@ -18,28 +18,39 @@ struct UnmaskReplyView: View {
         Masker.unmaskReply(replyInput, using: activeMappings)
     }
 
+    private var restoredSet: Set<String> {
+        Set(result.restoredPlaceholders)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            WorkspaceHeader(mode: $mode)
-            WorkspaceSummaryBar(
-                originalTitle: "Active mappings",
-                originalValue: "\(activeMappings.count) placeholder\(activeMappings.count == 1 ? "" : "s")",
-                maskedTitle: "Matched in reply",
-                maskedValue: "\(result.restoredCount) restored",
-                trailingTitle: "Restoration"
-            ) {
-                Text("Local in-memory")
-                    .font(.title3.bold())
-                    .foregroundStyle(.white)
-            }
+        HStack(alignment: .top, spacing: 20) {
+            VStack(alignment: .leading, spacing: 20) {
+                WorkspaceHeader(mode: $mode)
+                WorkspaceSummaryBar(
+                    originalTitle: "Active mappings",
+                    originalValue: "\(activeMappings.count) placeholder\(activeMappings.count == 1 ? "" : "s")",
+                    maskedTitle: "Matched in reply",
+                    maskedValue: "\(result.restoredCount) restored",
+                    trailingTitle: "Restoration"
+                ) {
+                    Text("Local in-memory")
+                        .font(.title3.bold())
+                        .foregroundStyle(.white)
+                }
 
-            HStack(spacing: 16) {
-                inputColumn
-                outputColumn
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                HStack(spacing: 16) {
+                    inputColumn
+                    outputColumn
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            footer
+                footer
+            }
+            .frame(maxWidth: .infinity)
+
+            mappingsSidebar
+                .frame(width: Theme.sidebarWidth)
+                .frame(maxHeight: .infinity)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -105,6 +116,99 @@ struct UnmaskReplyView: View {
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var mappingsSidebar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 5) {
+                Label("Active mappings", systemImage: "rectangle.stack")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                Text("\(activeMappings.count)")
+                    .font(.caption.bold())
+                    .foregroundStyle(Theme.blue)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Theme.blue.opacity(0.1), in: Capsule())
+            }
+            Text("Combined placeholders from Text and Image so you can verify restored values.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Divider()
+            if activeMappings.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "arrow.uturn.backward.circle")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                    Text("No active placeholders yet")
+                        .font(.callout.weight(.medium))
+                    Text("Mask text or an image first to see placeholder mappings here.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(activeMappings) { item in
+                            mappingCard(item)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .padding(16)
+        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.85)))
+    }
+
+    private func mappingCard(_ item: UnmaskMapping) -> some View {
+        let matched = restoredSet.contains(item.placeholder)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(item.placeholder)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.blue)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Theme.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                if !item.source.isEmpty {
+                    Text(item.source)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.secondary.opacity(0.1), in: Capsule())
+                }
+                Spacer(minLength: 0)
+                if matched {
+                    Label("Matched", systemImage: "checkmark.circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.blue)
+                }
+            }
+            Text("Original value")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(item.original)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .lineLimit(3)
+        }
+        .padding(12)
+        .background(matched ? Theme.blue.opacity(0.04) : Theme.background.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(matched ? Theme.blue.opacity(0.6) : Theme.border.opacity(0.75), lineWidth: matched ? 1.5 : 1)
+        )
     }
 
     private var footer: some View {

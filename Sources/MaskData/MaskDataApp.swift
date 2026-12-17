@@ -191,7 +191,7 @@ final class AppPreferences {
             pasteboard.clearContents()
             pasteboard.setString(result.text, forType: .string)
             let mappings = result.replacements.filter(\.isMasked).map {
-                UnmaskMapping(placeholder: $0.replacement, original: $0.original)
+                UnmaskMapping(placeholder: $0.replacement, original: $0.original, source: "Quick Mask")
             }
             if !mappings.isEmpty { lastUnmaskMappings = mappings }
             let count = result.counts.values.reduce(0, +)
@@ -238,7 +238,7 @@ final class AppPreferences {
             }
             let mappings = zip(boxes, RedactionBox.placeholderLabels(for: boxes)).compactMap { box, label -> UnmaskMapping? in
                 guard box.enabled, !box.originalText.isEmpty else { return nil }
-                return UnmaskMapping(placeholder: label, original: box.originalText)
+                return UnmaskMapping(placeholder: label, original: box.originalText, source: "Quick Mask")
             }
             return (png, boxes.count, mappings)
         }.value
@@ -883,10 +883,21 @@ struct ContentView: View {
     }
 
     private func combinedWorkspaceMappings() -> [UnmaskMapping] {
-        var seen: Set<String> = []
+        var indexByPlaceholder: [String: Int] = [:]
         var merged: [UnmaskMapping] = []
-        for item in mappingsForMode(.text) + mappingsForMode(.image) + prefs.lastUnmaskMappings {
-            if seen.insert(item.placeholder).inserted {
+        let activeItems = mappingsForMode(.text) + mappingsForMode(.image)
+        let items = activeItems.isEmpty ? prefs.lastUnmaskMappings : activeItems + prefs.lastUnmaskMappings
+        for item in items {
+            if let idx = indexByPlaceholder[item.placeholder] {
+                if !item.source.isEmpty,
+                   merged[idx].source != item.source,
+                   !merged[idx].source.contains(item.source),
+                   merged[idx].source != "Quick Mask",
+                   item.source != "Quick Mask" {
+                    merged[idx].source = merged[idx].source.isEmpty ? item.source : "\(merged[idx].source) + \(item.source)"
+                }
+            } else {
+                indexByPlaceholder[item.placeholder] = merged.count
                 merged.append(item)
             }
         }
@@ -899,12 +910,12 @@ struct ContentView: View {
             let labels = RedactionBox.placeholderLabels(for: session.boxes, reservedPlaceholders: session.reservedPlaceholders)
             return zip(session.boxes, labels).compactMap { box, label -> UnmaskMapping? in
                 guard box.enabled, !box.originalText.isEmpty else { return nil }
-                return UnmaskMapping(placeholder: label, original: box.originalText)
+                return UnmaskMapping(placeholder: label, original: box.originalText, source: "Image")
             }
         case .text:
             return result.replacements
                 .filter(\.isMasked)
-                .map { UnmaskMapping(placeholder: $0.replacement, original: $0.original) }
+                .map { UnmaskMapping(placeholder: $0.replacement, original: $0.original, source: "Text") }
         case .unmask:
             return prefs.lastUnmaskMappings
         }

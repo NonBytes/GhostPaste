@@ -25,6 +25,7 @@ struct MaskResult: Sendable {
 struct UnmaskMapping: Identifiable, Hashable, Sendable {
     let placeholder: String
     let original: String
+    var source: String = ""
     var id: String { placeholder + "\u{0}" + original }
 }
 
