@@ -964,13 +964,6 @@ struct ContentView: View {
                             .font(.caption.weight(.semibold)).foregroundStyle(Theme.blue)
                             .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(Theme.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
-                        Button {
-                            prefs.smartPlaceholderNaming.toggle()
-                        } label: {
-                            Label("Auto Name", systemImage: "tag")
-                        }
-                        .buttonStyle(ActionButtonStyle(selected: prefs.smartPlaceholderNaming))
-                        .help("Automatically name placeholders from surrounding config keys (e.g. DB_SERVER)")
                         Button { openTextWindow() } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                         }
@@ -1009,6 +1002,9 @@ struct ContentView: View {
                         .toggleStyle(ThemeToggleStyle())
                     Toggle("Sync scroll", isOn: $syncTextScroll)
                         .toggleStyle(ThemeToggleStyle())
+                    Toggle("Auto Name", isOn: $prefs.smartPlaceholderNaming)
+                        .toggleStyle(ThemeToggleStyle())
+                        .help("Automatically name placeholders from surrounding config keys (e.g. DB_SERVER)")
                     Spacer()
                     Button("Add to custom mask", systemImage: "eye.slash") {
                         // Goes through the view itself (same as the right-click menu item) rather
