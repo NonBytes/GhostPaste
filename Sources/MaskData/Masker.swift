@@ -312,19 +312,44 @@ enum Masker {
         }
         if automatic {
             for (kind, regex) in compiledRules {
-                for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+                let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+                guard !matches.isEmpty else { continue }
+                var edits: [(Range<String.Index>, String)] = []
+                edits.reserveCapacity(matches.count)
+                var nextStart = text.endIndex
+                for match in matches.reversed() {
                     let targetNSRange = (match.numberOfRanges > 1 && match.range(at: 1).location != NSNotFound)
                         ? match.range(at: 1)
                         : match.range
-                    guard let rawRange = Range(targetNSRange, in: text) else { continue }
+                    guard let rawRange = Range(targetNSRange, in: text),
+                          rawRange.upperBound <= nextStart else { continue }
                     let range = unquotedRangeIfNeeded(rawRange, in: text, kind: kind)
-                    let extended = extendedWrappedRange(range, in: text, kind: kind)
+                    var extended = extendedWrappedRange(range, in: text, kind: kind)
+                    if extended.upperBound > nextStart {
+                        extended = extended.lowerBound..<nextStart
+                    }
                     let value = String(text[extended])
                     if kind == "ID", !isValidThaiNationalID(value) { continue }
                     guard !value.isEmpty else { continue }
                     let replacement = placeholder(value, kind: kind, at: extended.lowerBound)
-                    text.replaceSubrange(extended, with: replacement)
+                    edits.append((extended, replacement))
+                    nextStart = extended.lowerBound
                 }
+                guard !edits.isEmpty else { continue }
+                var rebuilt = String()
+                rebuilt.reserveCapacity(text.utf8.count)
+                var cursor = text.startIndex
+                for (range, replacement) in edits.reversed() {
+                    if cursor < range.lowerBound {
+                        rebuilt.append(contentsOf: text[cursor..<range.lowerBound])
+                    }
+                    rebuilt.append(replacement)
+                    cursor = range.upperBound
+                }
+                if cursor < text.endIndex {
+                    rebuilt.append(contentsOf: text[cursor...])
+                }
+                text = rebuilt
             }
         }
         if detectNames && !text.isEmpty {
