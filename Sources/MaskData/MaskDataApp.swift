@@ -514,52 +514,68 @@ struct RedactLensApp: App {
             }
         }
         MenuBarExtra("GhostPaste", systemImage: "eye.slash.circle") {
-            Button("Mask Clipboard (\(prefs.quickMaskHotkey.title))") {
-                prefs.maskClipboard(showHUD: true)
+            MenuBarContentView(prefs: prefs, projects: projects) {
+                openWindow(id: "main")
             }
-            .disabled(prefs.isQuickMasking)
-            Button("Unmask Clipboard Reply") {
-                prefs.unmaskClipboardReply(showHUD: true)
+        }
+    }
+}
+
+struct MenuBarContentView: View {
+    @Bindable var prefs: AppPreferences
+    @Bindable var projects: ProjectCoordinator
+    let openMainWindow: () -> Void
+
+    private var hasOpenProject: Bool {
+        projects.activeProjectURL != nil || projects.activeProjectName != "Untitled Project"
+    }
+
+    var body: some View {
+        Button("Mask Clipboard (\(prefs.quickMaskHotkey.title))") {
+            prefs.maskClipboard(showHUD: true)
+        }
+        .disabled(prefs.isQuickMasking)
+        Button("Unmask Clipboard Reply") {
+            prefs.unmaskClipboardReply(showHUD: true)
+        }
+        .disabled(prefs.lastUnmaskMappings.isEmpty)
+        Button("Undo Last Quick Mask") {
+            if prefs.undoLastQuickMask(), prefs.showQuickMaskHUD {
+                QuickMaskHUD.shared.show("Restored previous clipboard")
             }
-            .disabled(prefs.lastUnmaskMappings.isEmpty)
-            Button("Undo Last Quick Mask") {
-                if prefs.undoLastQuickMask(), prefs.showQuickMaskHUD {
-                    QuickMaskHUD.shared.show("Restored previous clipboard")
-                }
-            }
-            .disabled(!prefs.canUndoQuickMask)
-            if let count = prefs.lastQuickMaskCount {
-                Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
-            }
-            if projects.activeProjectURL != nil {
-                Divider()
-                Button("Add Clipboard to \"\(projects.activeProjectName)\"") {
-                    projects.onAddClipboardToProject()
-                }
-            }
+        }
+        .disabled(!prefs.canUndoQuickMask)
+        if let count = prefs.lastQuickMaskCount {
+            Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
+        }
+        if hasOpenProject {
             Divider()
-            Button("Show GhostPaste") {
-                NSApplication.shared.setActivationPolicy(.regular)
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                let mainWindow = NSApplication.shared.windows.first {
-                    $0.canBecomeMain && $0.title == "GhostPaste"
-                }
-                if let mainWindow {
-                    mainWindow.makeKeyAndOrderFront(nil)
-                } else {
-                    openWindow(id: "main")
-                }
+            Button("Add Clipboard to \"\(projects.activeProjectName)\"") {
+                projects.onAddClipboardToProject()
             }
-            Button("Settings…") {
-                NSApplication.shared.setActivationPolicy(.regular)
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                MenuActions.shared.sharedActions?.openSettings()
+        }
+        Divider()
+        Button("Show GhostPaste") {
+            NSApplication.shared.setActivationPolicy(.regular)
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            let mainWindow = NSApplication.shared.windows.first {
+                $0.canBecomeMain && $0.title == "GhostPaste"
             }
-            Divider()
-            Button("Quit GhostPaste") {
-                RedactLensAppDelegate.allowQuit = true
-                NSApplication.shared.terminate(nil)
+            if let mainWindow {
+                mainWindow.makeKeyAndOrderFront(nil)
+            } else {
+                openMainWindow()
             }
+        }
+        Button("Settings…") {
+            NSApplication.shared.setActivationPolicy(.regular)
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            MenuActions.shared.sharedActions?.openSettings()
+        }
+        Divider()
+        Button("Quit GhostPaste") {
+            RedactLensAppDelegate.allowQuit = true
+            NSApplication.shared.terminate(nil)
         }
     }
 }
