@@ -10,6 +10,7 @@ struct UnmaskReplyView: View {
     @State private var replyInput = ""
     @State private var copied = false
     @State private var mappingSearch = ""
+    @State private var unmaskScrollSync = ScrollSyncCoordinator()
 
     private var activeMappings: [UnmaskMapping] {
         let resolved = resolveMappings()
@@ -76,13 +77,17 @@ struct UnmaskReplyView: View {
                 .buttonStyle(ActionButtonStyle())
             }
             .frame(minHeight: 30)
-            TextEditor(text: $replyInput)
-                .font(.system(size: 13, design: .monospaced))
-                .scrollContentBackground(.hidden)
-                .padding(10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
+            HighlightedTextEditor(
+                text: $replyInput,
+                replacements: [],
+                fontSize: 13,
+                scrollSync: unmaskScrollSync,
+                syncRole: .left
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -280,6 +285,10 @@ struct UnmaskReplyView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(matched ? Theme.blue.opacity(0.6) : Theme.border.opacity(0.75), lineWidth: matched ? 1.5 : 1)
         )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            unmaskScrollSync.revealMatch(original: item.placeholder, placeholder: item.original)
+        }
     }
 
     private func footer(for result: UnmaskReplyResult) -> some View {
