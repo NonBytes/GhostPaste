@@ -1087,7 +1087,10 @@ struct ContentView: View {
             customPlaceholders: customPlaceholders,
             isPlaceholderInUse: isPlaceholderInUse,
             onRenamePlaceholder: renamePlaceholder,
-            onResetPlaceholder: resetPlaceholder
+            onResetPlaceholder: resetPlaceholder,
+            onSelectCard: { entry in
+                scrollSync.revealMatch(original: entry.original, placeholder: entry.replacement)
+            }
         )
             .frame(width: Theme.sidebarWidth)
             .frame(maxHeight: .infinity)
@@ -1829,6 +1832,7 @@ struct ComparisonView: View {
     var isPlaceholderInUse: (String, String) -> Bool = { _, _ in false }
     var onRenamePlaceholder: (String, String, String) -> Void = { _, _, _ in }
     var onResetPlaceholder: (String, String) -> Void = { _, _ in }
+    var onSelectCard: (MaskReplacement) -> Void = { _ in }
     @State private var showingTable = false
     private var allMasked: Bool {
         !replacements.isEmpty && replacements.allSatisfy { !excluded.contains($0.id) }
@@ -1895,6 +1899,9 @@ struct ComparisonView: View {
                                 },
                                 onReset: {
                                     onResetPlaceholder(entry.original, entry.replacement)
+                                },
+                                onSelect: {
+                                    onSelectCard(entry)
                                 }
                             )
                         }
@@ -1926,6 +1933,7 @@ private struct ReplacementCard: View {
     let isPlaceholderInUse: (String, String) -> Bool
     let onRename: (String) -> Void
     let onReset: () -> Void
+    var onSelect: () -> Void = {}
     @State private var expanded = false
 
     var body: some View {
@@ -1981,6 +1989,8 @@ private struct ReplacementCard: View {
         .background(Color.white, in: RoundedRectangle(cornerRadius: 11))
         .overlay(RoundedRectangle(cornerRadius: 11).stroke(color.opacity(isMasked ? 0.35 : 0.15)))
         .shadow(color: .black.opacity(0.035), radius: 3, y: 2)
+        .contentShape(RoundedRectangle(cornerRadius: 11))
+        .onTapGesture { onSelect() }
     }
 }
 
