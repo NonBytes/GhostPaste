@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 — 2026-12-18
+
+- Rebuild custom-regex masking output in one pass per rule instead of repeatedly copying the string for each match, while preserving placeholder numbering, Unicode text, exclusions, and rule priority.
+- Reuse indexed placeholder mappings across Text masking and Image label allocation, preserving custom names and avoiding reserved-label collisions.
+- Add five regression tests and a repeatable synthetic benchmark. On 5,000 email values, median masking time improved from 417.75 to 14.56 ms for custom regex and from 84.70 to 23.41 ms with reserved mappings (optimized Swift build, one warmup and five timed samples). These measurements exclude OCR and UI rendering.
+
 ## 0.8.0 — 2026-12-18
 
 - Add **Unmask** top workspace tab (`UnmaskReplyView`) with side-by-side AI reply input and restored output, plus an alphabetically sorted **Active mappings** sidebar showing combined Text/Image placeholders, source badges, live `Matched` highlights, and **Import… / Export…** (`.json`).
