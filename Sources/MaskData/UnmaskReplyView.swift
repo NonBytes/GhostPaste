@@ -11,7 +11,8 @@ struct UnmaskReplyView: View {
 
     private var activeMappings: [UnmaskMapping] {
         let resolved = resolveMappings()
-        return resolved.isEmpty ? prefs.lastUnmaskMappings : resolved
+        let base = resolved.isEmpty ? prefs.lastUnmaskMappings : resolved
+        return base.sorted { $0.placeholder.localizedStandardCompare($1.placeholder) == .orderedAscending }
     }
 
     var body: some View {
