@@ -80,6 +80,7 @@ open MaskData.xcodeproj       # or build & run in Xcode (⌘R / ⌘U)
 Prebuilt releases target Apple Silicon (`arm64`) only. To run GhostPaste on an Intel Mac (`macOS 14+`):
 
 - **On an Intel Mac:** run `zsh scripts/build-app.sh` directly (builds natively for `x86_64`).
+- **Using Xcode (`MaskData.xcodeproj`):** run `open MaskData.xcodeproj`, select **My Mac** (on Intel) or **Any Mac (Apple Silicon, Intel)** as the run destination (or set `ARCHS=x86_64` via `xcodebuild -project MaskData.xcodeproj -scheme GhostPaste -arch x86_64 build`).
 - **Cross-compiling from Apple Silicon:**
 
 ```sh
