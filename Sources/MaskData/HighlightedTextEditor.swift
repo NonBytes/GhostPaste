@@ -202,7 +202,126 @@ final class MaskingNSTextView: NSTextView {
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
         scroll.documentView = textView
+        let ruler = LineNumberRulerView(scrollView: scroll, textView: textView)
+        scroll.verticalRulerView = ruler
+        scroll.hasVerticalRuler = true
+        scroll.rulersVisible = true
         return (scroll, textView)
+    }
+}
+
+@MainActor
+final class LineNumberRulerView: NSRulerView {
+    private weak var textView: NSTextView?
+    private var lastTextLength = -1
+
+    init(scrollView: NSScrollView, textView: NSTextView) {
+        self.textView = textView
+        super.init(scrollView: scrollView, orientation: .verticalRuler)
+        self.clientView = textView
+        self.ruleThickness = 38
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(refresh),
+            name: NSText.didChangeNotification,
+            object: textView
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(refresh),
+            name: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(refresh),
+            name: NSView.frameDidChangeNotification,
+            object: textView
+        )
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc func refresh() {
+        updateThicknessIfNeeded()
+        needsDisplay = true
+    }
+
+    private func updateThicknessIfNeeded() {
+        guard let textView else { return }
+        let length = (textView.string as NSString).length
+        guard length != lastTextLength else { return }
+        lastTextLength = length
+        let lineCount = max(1, textView.string.utf16.reduce(into: 1) { count, unit in
+            if unit == 0x0A { count += 1 }
+        })
+        let digits = String(lineCount).count
+        let desired = max(38, CGFloat(digits) * 8 + 16)
+        if abs(ruleThickness - desired) > 0.5 {
+            ruleThickness = desired
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawHashMarksAndLabels(in: dirtyRect)
+    }
+
+    override func drawHashMarksAndLabels(in rect: NSRect) {
+        NSColor.black.withAlphaComponent(0.012).setFill()
+        rect.fill()
+
+        let borderRect = NSRect(x: bounds.maxX - 1, y: rect.minY, width: 1, height: rect.height)
+        NSColor.black.withAlphaComponent(0.07).setFill()
+        borderRect.fill()
+
+        guard let textView,
+              let layoutManager = textView.layoutManager,
+              let textContainer = textView.textContainer,
+              let scrollView else { return }
+
+        let visibleRect = scrollView.contentView.bounds
+        let glyphRange = layoutManager.glyphRange(forBoundingRect: visibleRect, in: textContainer)
+        guard glyphRange.location != NSNotFound else { return }
+
+        let nsString = textView.string as NSString
+        let firstChar = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil).location
+        var lineNumber = 1
+        if firstChar > 0 {
+            let limit = min(firstChar, nsString.length)
+            for idx in 0..<limit where nsString.character(at: idx) == 0x0A {
+                lineNumber += 1
+            }
+            if nsString.character(at: limit - 1) != 0x0A {
+                lineNumber += 1
+            }
+        }
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+            .foregroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.75)
+        ]
+
+        var glyphIndex = glyphRange.location
+        let maxGlyph = NSMaxRange(glyphRange)
+        while glyphIndex < maxGlyph {
+            var lineGlyphRange = NSRange()
+            let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineGlyphRange)
+            let charRange = layoutManager.characterRange(forGlyphRange: lineGlyphRange, actualGlyphRange: nil)
+            let isLogicalLineStart = charRange.location == 0 || nsString.character(at: charRange.location - 1) == 0x0A
+            if isLogicalLineStart {
+                let y = lineRect.minY + textView.textContainerInset.height - visibleRect.origin.y
+                let label = "\(lineNumber)" as NSString
+                let size = label.size(withAttributes: attrs)
+                let drawPoint = NSPoint(
+                    x: ruleThickness - size.width - 8,
+                    y: y + (lineRect.height - size.height) / 2
+                )
+                label.draw(at: drawPoint, withAttributes: attrs)
+                lineNumber += 1
+            }
+            glyphIndex = NSMaxRange(lineGlyphRange)
+        }
     }
 }
 
@@ -275,6 +394,7 @@ struct MaskablePreviewText: NSViewRepresentable {
         scroll.reflectScrolledClipView(scroll.contentView)
         textView.needsDisplay = true
         scroll.contentView.needsDisplay = true
+        (scroll.verticalRulerView as? LineNumberRulerView)?.refresh()
     }
 
     final class Coordinator {
@@ -303,6 +423,7 @@ struct MaskablePreviewText: NSViewRepresentable {
                 .foregroundColor: NSColor.secondaryLabelColor
             ])
         }
+        let byID = Dictionary(uniqueKeysWithValues: result.replacements.map { ($0.id, $0) })
         let colors = Dictionary(uniqueKeysWithValues: result.replacements.enumerated().map {
             ($0.element.id, NSColor(MaskColors.color(at: $0.offset)))
         })
@@ -318,8 +439,26 @@ struct MaskablePreviewText: NSViewRepresentable {
                 attrs[.font] = bold
             }
             output.append(NSAttributedString(string: segment.text, attributes: attrs))
+            if let id = segment.replacementID,
+               let entry = byID[id],
+               entry.isMasked {
+                let pad = Self.collapsedLinePadding(original: entry.original, rendered: segment.text)
+                if !pad.isEmpty {
+                    output.append(NSAttributedString(string: pad, attributes: [
+                        .font: regular,
+                        .foregroundColor: NSColor.labelColor
+                    ]))
+                }
+            }
         }
         return output
+    }
+
+    nonisolated static func collapsedLinePadding(original: String, rendered: String) -> String {
+        let originalNewlines = original.utf16.reduce(into: 0) { if $1 == 0x0A { $0 += 1 } }
+        let renderedNewlines = rendered.utf16.reduce(into: 0) { if $1 == 0x0A { $0 += 1 } }
+        guard originalNewlines > renderedNewlines else { return "" }
+        return String(repeating: "\n", count: originalNewlines - renderedNewlines)
     }
 }
 
@@ -361,6 +500,7 @@ struct HighlightedTextEditor: NSViewRepresentable {
             editor.selectedRanges = clampedTextSelections(selections, maxLength: (text as NSString).length)
         }
         context.coordinator.highlight(editor)
+        (scroll.verticalRulerView as? LineNumberRulerView)?.refresh()
     }
 
     @MainActor
