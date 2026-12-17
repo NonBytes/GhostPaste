@@ -121,7 +121,8 @@ final class AppPreferences {
     var hideDockIcon: Bool {
         didSet {
             UserDefaults.standard.set(hideDockIcon, forKey: "hideDockIcon")
-            applyDockPolicy(keepWindowsFront: true)
+            RedactLensAppDelegate.hideDockWhenClosed = hideDockIcon
+            applyDockPolicy()
         }
     }
     var showQuickMaskHUD: Bool {
@@ -156,11 +157,14 @@ final class AppPreferences {
             self.custom = loaded.custom
             self.regexRules = loaded.rules
         }
+        RedactLensAppDelegate.hideDockWhenClosed = self.hideDockIcon
     }
 
-    func applyDockPolicy(keepWindowsFront: Bool = false) {
-        NSApplication.shared.setActivationPolicy(hideDockIcon ? .accessory : .regular)
-        if keepWindowsFront {
+    func applyDockPolicy() {
+        let hasVisibleWindow = NSApplication.shared.windows.contains { $0.canBecomeMain && $0.isVisible }
+        let policy: NSApplication.ActivationPolicy = (hideDockIcon && !hasVisibleWindow) ? .accessory : .regular
+        NSApplication.shared.setActivationPolicy(policy)
+        if policy == .regular {
             NSApplication.shared.activate(ignoringOtherApps: true)
         }
     }
@@ -288,11 +292,58 @@ extension Notification.Name {
 
 final class RedactLensAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var pendingURLs: [URL] = []
+    @MainActor static var allowQuit = false
+    @MainActor static var hideDockWhenClosed = false
 
     @MainActor static func consumePendingURLs() -> [URL] {
         let urls = pendingURLs
         pendingURLs = []
         return urls
+    }
+
+    @MainActor static func hideAllWindows() {
+        for window in NSApplication.shared.windows where window.isVisible {
+            window.orderOut(nil)
+        }
+        if hideDockWhenClosed {
+            NSApplication.shared.setActivationPolicy(.accessory)
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willPowerOffNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in Self.allowQuit = true }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main
+        ) { note in
+            let closing = note.object as? NSWindow
+            Task { @MainActor in
+                guard Self.hideDockWhenClosed else { return }
+                let stillOpen = NSApplication.shared.windows.contains {
+                    $0 !== closing && $0.canBecomeMain && $0.isVisible
+                }
+                if !stillOpen {
+                    NSApplication.shared.setActivationPolicy(.accessory)
+                }
+            }
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if MainActor.assumeIsolated({ Self.allowQuit }) {
+            return .terminateNow
+        }
+        Task { @MainActor in
+            Self.hideAllWindows()
+        }
+        return .terminateCancel
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -308,11 +359,12 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct RedactLensApp: App {
     @NSApplicationDelegateAdaptor(RedactLensAppDelegate.self) private var appDelegate
+    @Environment(\.openWindow) private var openWindow
     @State private var updater = UpdateChecker()
     @State private var prefs = AppPreferences()
 
     var body: some Scene {
-        WindowGroup("RedactLens") {
+        WindowGroup("RedactLens", id: "main") {
             AppRootView(updater: updater, prefs: prefs)
                 .preferredColorScheme(.light)
         }
@@ -338,6 +390,12 @@ struct RedactLensApp: App {
                 Button("Settings…") { MenuActions.shared.sharedActions?.openSettings() }
                     .keyboardShortcut(",", modifiers: [.command])
                     .disabled(MenuActions.shared.sharedActions == nil)
+            }
+            CommandGroup(replacing: .appTermination) {
+                Button("Hide RedactLens") {
+                    RedactLensAppDelegate.hideAllWindows()
+                }
+                .keyboardShortcut("q", modifiers: [.command])
             }
             CommandMenu("Actions") {
                 Button("Paste from Clipboard") { MenuActions.shared.textActions?.paste() }
@@ -393,17 +451,25 @@ struct RedactLensApp: App {
             }
             Divider()
             Button("Show RedactLens") {
+                NSApplication.shared.setActivationPolicy(.regular)
                 NSApplication.shared.activate(ignoringOtherApps: true)
-                for window in NSApplication.shared.windows where window.canBecomeMain {
-                    window.makeKeyAndOrderFront(nil)
+                let mainWindow = NSApplication.shared.windows.first {
+                    $0.canBecomeMain && $0.title == "RedactLens"
+                }
+                if let mainWindow {
+                    mainWindow.makeKeyAndOrderFront(nil)
+                } else {
+                    openWindow(id: "main")
                 }
             }
             Button("Settings…") {
+                NSApplication.shared.setActivationPolicy(.regular)
                 NSApplication.shared.activate(ignoringOtherApps: true)
                 MenuActions.shared.sharedActions?.openSettings()
             }
             Divider()
             Button("Quit RedactLens") {
+                RedactLensAppDelegate.allowQuit = true
                 NSApplication.shared.terminate(nil)
             }
         }

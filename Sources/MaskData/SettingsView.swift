@@ -39,9 +39,9 @@ struct SettingsView: View {
                 }
 
                 sectionCard(title: "Menu Bar & Quick Mask", systemImage: "eye.slash.circle") {
-                    Toggle("Launch at Login (hides Dock icon)", isOn: $prefs.launchAtLogin)
+                    Toggle("Launch at Login", isOn: $prefs.launchAtLogin)
                         .toggleStyle(ThemeToggleStyle())
-                    Toggle("Hide Dock Icon", isOn: $prefs.hideDockIcon)
+                    Toggle("Hide Dock icon when window is closed", isOn: $prefs.hideDockIcon)
                         .toggleStyle(ThemeToggleStyle())
                     HStack {
                         Text("Global Hotkey").font(.callout)
@@ -67,14 +67,14 @@ struct SettingsView: View {
                         .toggleStyle(ThemeToggleStyle())
                     Divider()
                     HStack(spacing: 8) {
-                        Button("Manage Words…", action: openWords)
+                        Button("Manage Words", action: openWords)
                             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                        Button("Regex Rules…", action: openRegex)
+                        Button("Regex Rules", action: openRegex)
                             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 8)
-                        Button("Import…") { prefs.importRulesProfile() }
+                        Button("Import") { prefs.importRulesProfile() }
                             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                        Button("Export…") { prefs.exportRulesProfile() }
+                        Button("Export") { prefs.exportRulesProfile() }
                             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(ActionButtonStyle())
