@@ -162,20 +162,17 @@ final class AppPreferences {
         let rules = regexRules
         let names = detectNames
         let useAuto = automatic
-        let result: (png: Data, count: Int)? = await Task.detached(priority: .userInitiated) {
-            guard let cgImage = ImageRedaction.decode(data) else { return nil }
-            let boxes: [RedactionBox]
-            if useAuto {
-                guard let detected = try? ImageRedaction.scan(cgImage, custom: customWords, rules: rules, detectNames: names) else { return nil }
-                boxes = detected
-            } else {
-                guard let lines = try? ImageRedaction.recognize(cgImage) else { return nil }
-                boxes = lines.detectedBoxes(custom: customWords, rules: rules, detectNames: names)
-                    .filter { $0.label == "CUSTOM" || $0.label.hasPrefix("REGEX_") || $0.label == "NAME" || $0.label == "ORG" }
+        let result: (png: Data?, count: Int)? = await Task.detached(priority: .userInitiated) {
+            guard let cgImage = ImageRedaction.decode(data),
+                  let detected = try? ImageRedaction.scan(cgImage, custom: customWords, rules: rules, detectNames: names) else {
+                return nil
+            }
+            let boxes = useAuto ? detected : detected.filter {
+                $0.label == "CUSTOM" || $0.label.hasPrefix("REGEX_") || $0.label == "NAME" || $0.label == "ORG"
             }
             guard !boxes.isEmpty,
                   let png = ImageRedaction.png(cgImage, boxes: boxes, style: .placeholder) else {
-                return (data, 0)
+                return (nil, 0)
             }
             return (png, boxes.count)
         }.value
@@ -183,10 +180,10 @@ final class AppPreferences {
             lastQuickMaskCount = nil
             return nil
         }
-        if result.count > 0 {
+        if let png = result.png, result.count > 0 {
             lastClipboardBackup = .image(data, type)
             pasteboard.clearContents()
-            pasteboard.setData(result.png, forType: .png)
+            pasteboard.setData(png, forType: .png)
         }
         lastQuickMaskCount = result.count
         return result.count
