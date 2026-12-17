@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import UniformTypeIdentifiers
 
 enum Theme {
     static let sidebarWidth: CGFloat = 340
@@ -108,6 +109,22 @@ final class AppPreferences {
             applyQuickMaskHotkey()
         }
     }
+    var quickUnmaskHotkey: QuickUnmaskHotkey {
+        didSet {
+            UserDefaults.standard.set(quickUnmaskHotkey.rawValue, forKey: "quickUnmaskHotkey")
+            applyQuickUnmaskHotkey()
+        }
+    }
+    var smartPlaceholderNaming: Bool {
+        didSet {
+            UserDefaults.standard.set(smartPlaceholderNaming, forKey: "smartPlaceholderNaming")
+        }
+    }
+    var localAIAssist: Bool {
+        didSet {
+            UserDefaults.standard.set(localAIAssist, forKey: "localAIAssist")
+        }
+    }
     var launchAtLogin: Bool {
         didSet {
             UserDefaults.standard.set(launchAtLogin, forKey: "launchAtLogin")
@@ -152,6 +169,10 @@ final class AppPreferences {
         self.saveRulesLocally = save
         let savedHotkey = UserDefaults.standard.string(forKey: "quickMaskHotkey").flatMap(QuickMaskHotkey.init(rawValue:))
         self.quickMaskHotkey = savedHotkey ?? .ctrlOptionM
+        let savedUnmaskHotkey = UserDefaults.standard.string(forKey: "quickUnmaskHotkey").flatMap(QuickUnmaskHotkey.init(rawValue:))
+        self.quickUnmaskHotkey = savedUnmaskHotkey ?? .ctrlOptionU
+        self.smartPlaceholderNaming = UserDefaults.standard.object(forKey: "smartPlaceholderNaming") as? Bool ?? true
+        self.localAIAssist = UserDefaults.standard.bool(forKey: "localAIAssist")
         self.launchAtLogin = UserDefaults.standard.bool(forKey: "launchAtLogin")
         self.hideDockIcon = UserDefaults.standard.bool(forKey: "hideDockIcon")
         self.showQuickMaskHUD = UserDefaults.standard.object(forKey: "showQuickMaskHUD") as? Bool ?? true
@@ -179,6 +200,12 @@ final class AppPreferences {
     func applyQuickMaskHotkey() {
         GlobalHotKeyManager.shared.register(quickMaskHotkey) { [weak self] in
             self?.maskClipboard(showHUD: true)
+        }
+    }
+
+    func applyQuickUnmaskHotkey() {
+        GlobalHotKeyManager.shared.registerUnmask(quickUnmaskHotkey) { [weak self] in
+            self?.unmaskClipboardReply()
         }
     }
 
@@ -608,6 +635,7 @@ struct AppRootView: View {
         .task {
             prefs.applyDockPolicy()
             prefs.applyQuickMaskHotkey()
+        prefs.applyQuickUnmaskHotkey()
             await OCRService.shared.prepare()
             withAnimation(.easeOut(duration: 0.25)) { ready = true }
             await updater.checkInBackground()
@@ -659,13 +687,14 @@ struct ContentView: View {
         .init(source: source, custom: prefs.custom, automatic: prefs.automatic,
               excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames,
               reservedPlaceholders: reservedPlaceholders(for: .image),
-              customPlaceholders: customPlaceholders)
+              customPlaceholders: customPlaceholders,
+              smartNaming: prefs.smartPlaceholderNaming)
     }
 
     @State private var mode: WorkspaceMode = .text
     @State private var session = ImageSession()
     @State private var autosaveTask: Task<Void, Never>?
-    @State private var cachedProjectPNG: (imageID: ObjectIdentifier, data: Data)?
+    @State private var cachedProjectPNGs: [ObjectIdentifier: Data] = [:]
     @State private var scrollSync = ScrollSyncCoordinator()
     @AppStorage("syncTextScroll") private var syncTextScroll = true
 
@@ -677,6 +706,11 @@ struct ContentView: View {
         )
         return mainShell
             .onChange(of: syncTextScroll) { scrollSync.isEnabled = syncTextScroll }
+            .onChange(of: source) { oldValue, newValue in
+                if oldValue.isEmpty && !newValue.isEmpty {
+                    scrollSync.scrollToTop()
+                }
+            }
             .onChange(of: maskInput) {
                 masking.update(maskInput)
                 if !source.isEmpty || !excluded.isEmpty || projects.activeProjectID != nil {
@@ -692,6 +726,10 @@ struct ContentView: View {
                 if prefs.saveRulesLocally { RulesStore.save(custom: prefs.custom, rules: prefs.regexRules) }
             }
             .onChange(of: prefs.detectNames) {
+                session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
+            }
+            .onChange(of: prefs.smartPlaceholderNaming) { _, enabled in
+                session.smartNaming = enabled
                 session.scan(prefs.custom, prefs.regexRules, detectNames: prefs.detectNames)
             }
             .onChange(of: prefs.autosaveProjects) { _, enabled in
@@ -712,6 +750,9 @@ struct ContentView: View {
                 if mode != .text {
                     masking.update(maskInput)
                 }
+            }
+            .onChange(of: session.projectImages.map(\.id)) {
+                markProjectDirty()
             }
     }
 
@@ -813,6 +854,7 @@ struct ContentView: View {
     private func handleAppear() {
         RedactLensAppDelegate.attachMainWindowDelegate()
         wireProjects()
+        session.smartNaming = prefs.smartPlaceholderNaming
         session.onBeforeReplace = { commitModeMappings(.image) }
         session.onCommitExport = { commitModeMappings(.image) }
         masking.update(maskInput)
@@ -820,10 +862,32 @@ struct ContentView: View {
         _ = handleIncomingURLs(RedactLensAppDelegate.consumePendingURLs())
     }
 
-    @discardableResult
+    private static let textFileExtensions: Set<String> = [
+        "txt", "log", "json", "yaml", "yml", "env", "md", "markdown",
+        "csv", "tsv", "xml", "conf", "ini", "properties", "sql",
+        "sh", "zsh", "swift", "py", "js", "ts", "toml"
+    ]
+
+    private func isTextFileURL(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if Self.textFileExtensions.contains(ext) { return true }
+        if let type = UTType(filenameExtension: ext),
+           type.conforms(to: .plainText) || type.conforms(to: .sourceCode) {
+            return true
+        }
+        return false
+    }
+
     private func handleIncomingURLs(_ urls: [URL]) -> Bool {
         if let projectURL = urls.first(where: { $0.pathExtension == "ghostpaste" }) {
             openProjectFile(at: projectURL)
+            return true
+        }
+        if let textURL = urls.first(where: isTextFileURL),
+           let content = try? String(contentsOf: textURL, encoding: .utf8) {
+            source = content
+            editedOutput = nil
+            mode = .text
             return true
         }
         guard !urls.isEmpty else { return false }
@@ -895,8 +959,10 @@ struct ContentView: View {
                     HStack {
                         Text("Original text").font(.headline)
                         Spacer()
+                        Button("Open File", systemImage: "doc.text", action: openTextFile)
+                            .buttonStyle(ActionButtonStyle())
                         Button("Paste from clipboard", systemImage: "doc.on.clipboard", action: pasteFromClipboard)
-                        .buttonStyle(ActionButtonStyle())
+                            .buttonStyle(ActionButtonStyle())
                     }
                     editor($source)
                 }
@@ -915,6 +981,16 @@ struct ContentView: View {
                         .disabled(!masking.isCurrent(maskInput))
                         .help("Expand and edit text")
                         .accessibilityLabel("Expand and edit text")
+                        if prefs.localAIAssist {
+                            Button {
+                                runLocalAIAssist()
+                            } label: {
+                                Label(LocalAIManager.shared.isScanning ? "Scanning…" : "AI Assist", systemImage: "sparkles")
+                            }
+                            .buttonStyle(ActionButtonStyle())
+                            .disabled(!LocalAIManager.shared.isReady || LocalAIManager.shared.isScanning || source.isEmpty)
+                            .help(LocalAIManager.shared.isReady ? "Scan with local Qwen2.5-0.5B for missed sensitive values" : "Download Qwen2.5-0.5B in Settings first")
+                        }
                     }.frame(height: 36)
                     MaskablePreviewText(result: result, editedOutput: editedOutput, scrollSync: scrollSync, syncRole: .right, onMaskSelection: { selected in
                         prefs.pushCustomUndo()
@@ -936,6 +1012,9 @@ struct ContentView: View {
                         .toggleStyle(ThemeToggleStyle())
                     Toggle("Sync scroll", isOn: $syncTextScroll)
                         .toggleStyle(ThemeToggleStyle())
+                    Toggle("Auto Name", isOn: $prefs.smartPlaceholderNaming)
+                        .toggleStyle(ThemeToggleStyle())
+                        .help("Automatically name placeholders from surrounding config keys (e.g. DB_SERVER)")
                     Spacer()
                     Button("Add to custom mask", systemImage: "eye.slash") {
                         // Goes through the view itself (same as the right-click menu item) rather
@@ -996,9 +1075,18 @@ struct ContentView: View {
                     clipboardChange = nil
                 }
                 .buttonStyle(ActionButtonStyle())
+                Button("Copy Original", systemImage: "doc.on.doc", action: copyOriginalText)
+                    .buttonStyle(ActionButtonStyle())
+                    .disabled(source.isEmpty)
+                Button("Copy Selected", systemImage: "selection.pin.in.out", action: copySelectedText)
+                    .buttonStyle(ActionButtonStyle())
+                    .disabled(!hasMaskSelection)
+                Button("Export", systemImage: "square.and.arrow.up", action: exportMaskedTextFile)
+                    .buttonStyle(ActionButtonStyle())
+                    .disabled(source.isEmpty || !masking.isCurrent(maskInput))
                 Button(copied ? "Copied" : "Copy for AI", systemImage: copied ? "checkmark" : "doc.on.doc", action: copyTextForAI)
                 .buttonStyle(ActionButtonStyle(primary: true))
-                .keyboardShortcut("c")
+                .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(source.isEmpty || !masking.isCurrent(maskInput))
                 }
             }
@@ -1010,7 +1098,10 @@ struct ContentView: View {
             customPlaceholders: customPlaceholders,
             isPlaceholderInUse: isPlaceholderInUse,
             onRenamePlaceholder: renamePlaceholder,
-            onResetPlaceholder: resetPlaceholder
+            onResetPlaceholder: resetPlaceholder,
+            onSelectCard: { entry in
+                scrollSync.revealMatch(original: entry.original, placeholder: entry.replacement)
+            }
         )
             .frame(width: Theme.sidebarWidth)
             .frame(maxHeight: .infinity)
@@ -1031,14 +1122,25 @@ struct ContentView: View {
         commitModeMappings(.text)
         excluded.removeAll()
         source = NSPasteboard.general.string(forType: .string) ?? ""
+        scrollSync.scrollToTop()
+    }
+
+    private func copyOriginalText() {
+        guard !source.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(source, forType: .string)
+        QuickMaskHUD.shared.show("Copied original text")
+    }
+
+    private func copySelectedText() {
+        guard let text = activeMaskView?.selectedText(), !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        QuickMaskHUD.shared.show("Copied selected text")
     }
 
     private func copyTextForAI() {
         guard !source.isEmpty, masking.isCurrent(maskInput) else { return }
-        guard confirmReviewAlert(
-            "Have you reviewed the masked text?",
-            "Check that all customer information and secrets are covered before copying the text."
-        ) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(editedOutput ?? result.text, forType: .string)
         clipboardChange = NSPasteboard.general.changeCount
@@ -1088,12 +1190,16 @@ struct ContentView: View {
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
         switch targetMode {
         case .image:
+            session.syncCurrentSlotFromSession()
+            let allBoxes = session.projectImages.isEmpty
+                ? session.boxes
+                : session.projectImages.flatMap(\.boxes)
             let labels = RedactionBox.placeholderLabels(
-                for: session.boxes,
+                for: allBoxes,
                 reservedPlaceholders: session.reservedPlaceholders,
                 customPlaceholders: customPlaceholders
             )
-            return zip(session.boxes, labels).compactMap { box, label -> UnmaskMapping? in
+            return zip(allBoxes, labels).compactMap { box, label -> UnmaskMapping? in
                 guard box.enabled, !box.originalText.isEmpty else { return nil }
                 return UnmaskMapping(placeholder: label, original: box.originalText, source: "Image")
             }
@@ -1171,6 +1277,7 @@ struct ContentView: View {
         projects.onOpenRecentProject = { recent in openProjectFile(at: recent.url) }
         projects.onRenameProject = renameCurrentProject
         projects.onDeleteProject = deleteCurrentProject
+        projects.onSetProjectPassword = configureProjectPassword
         projects.onAddClipboardToProject = addClipboardToProject
     }
 
@@ -1211,32 +1318,42 @@ struct ContentView: View {
         editedOutput = nil
         excluded.removeAll()
         customPlaceholders.removeAll()
+        cachedProjectPNGs.removeAll()
         session.syncCustomPlaceholders([:])
         copied = false
         projects.projectMappings = []
         projects.activeProjectID = nil
         projects.activeProjectURL = nil
         projects.activeProjectName = "Untitled Project"
+        projects.activeProjectPassword = nil
+        projects.activeProjectIsEncrypted = false
         projects.isDirty = false
         restoringProject = false
     }
 
-    private func snapshotProject(id: UUID, name: String) -> GhostPasteProject {
-        let pngData: Data?
-        if let image = session.image {
-            let imageID = ObjectIdentifier(image)
-            if let cached = cachedProjectPNG, cached.imageID == imageID {
-                pngData = cached.data
-            } else if let encoded = ProjectStore.pngData(from: image) {
-                cachedProjectPNG = (imageID, encoded)
-                pngData = encoded
-            } else {
-                pngData = nil
-            }
-        } else {
-            cachedProjectPNG = nil
-            pngData = nil
+    private func cachedPNGData(for image: CGImage) -> Data? {
+        let imageID = ObjectIdentifier(image)
+        if let cached = cachedProjectPNGs[imageID] {
+            return cached
         }
+        guard let encoded = ProjectStore.pngData(from: image) else { return nil }
+        cachedProjectPNGs[imageID] = encoded
+        return encoded
+    }
+
+    private func snapshotProject(id: UUID, name: String) -> GhostPasteProject {
+        session.syncCurrentSlotFromSession()
+        let savedImages: [SavedProjectImage] = session.projectImages.compactMap { slot in
+            guard let data = cachedPNGData(for: slot.image) else { return nil }
+            return SavedProjectImage(
+                id: slot.id,
+                name: slot.name,
+                pngData: data,
+                boxes: slot.boxes.map(SavedRedactionBox.init),
+                maskStyleRaw: slot.maskStyle.rawValue
+            )
+        }
+        let activePNG = session.image.flatMap(cachedPNGData(for:))
         return GhostPasteProject(
             id: id,
             name: name,
@@ -1247,9 +1364,11 @@ struct ContentView: View {
             regexRules: prefs.regexRules,
             unmaskMappings: combinedWorkspaceMappings(),
             customPlaceholders: customPlaceholders,
-            imagePNGData: pngData,
+            imagePNGData: activePNG,
             imageBoxes: session.boxes.map(SavedRedactionBox.init),
-            maskStyleRaw: session.maskStyle.rawValue
+            maskStyleRaw: session.maskStyle.rawValue,
+            images: savedImages,
+            selectedImageIndex: session.activeProjectImageIndex
         )
     }
 
@@ -1259,8 +1378,9 @@ struct ContentView: View {
         if !saveAs, let url = projects.activeProjectURL, let existingID = projects.activeProjectID {
             let project = snapshotProject(id: existingID, name: projects.activeProjectName)
             do {
-                try ProjectStore.save(project, to: url)
+                try ProjectStore.save(project, to: url, password: projects.activeProjectPassword)
                 projects.isDirty = false
+                projects.activeProjectIsEncrypted = !(projects.activeProjectPassword ?? "").isEmpty
                 projects.recentProjects = ProjectStore.recordRecent(project, url: url)
                 return true
             } catch {
@@ -1292,11 +1412,12 @@ struct ContentView: View {
         let targetID = saveAs ? UUID() : (projects.activeProjectID ?? UUID())
         let project = snapshotProject(id: targetID, name: targetName)
         do {
-            try ProjectStore.save(project, to: url)
+            try ProjectStore.save(project, to: url, password: projects.activeProjectPassword)
             projects.activeProjectID = project.id
             projects.activeProjectURL = url
             projects.activeProjectName = project.name
             projects.isDirty = false
+            projects.activeProjectIsEncrypted = !(projects.activeProjectPassword ?? "").isEmpty
             projects.recentProjects = ProjectStore.recordRecent(project, url: url)
             return true
         } catch {
@@ -1309,7 +1430,7 @@ struct ContentView: View {
         projects.activeProjectName = entered
         if let url = projects.activeProjectURL, let activeID = projects.activeProjectID {
             let project = snapshotProject(id: activeID, name: entered)
-            try? ProjectStore.save(project, to: url)
+            try? ProjectStore.save(project, to: url, password: projects.activeProjectPassword)
             projects.isDirty = false
             projects.recentProjects = ProjectStore.recordRecent(project, url: url)
         } else {
@@ -1332,11 +1453,142 @@ struct ContentView: View {
         if !skipUnsavedCheck {
             guard confirmSaveIfDirty() else { return }
         }
+        if ProjectStore.isEncryptedFile(at: url) {
+            var message = "Enter the password for \"\(url.deletingPathExtension().lastPathComponent)\"."
+            while true {
+                guard let entered = promptPassword(title: "Unlock Encrypted Project", message: message) else {
+                    return
+                }
+                do {
+                    let project = try ProjectStore.load(from: url, password: entered)
+                    applyProject(project, url: url, password: entered)
+                    return
+                } catch ProjectStoreError.invalidPassword {
+                    message = "Incorrect password. Please try again."
+                } catch {
+                    projects.recentProjects = ProjectStore.removeRecent(url: url)
+                    return
+                }
+            }
+        }
         guard let project = try? ProjectStore.load(from: url) else {
             projects.recentProjects = ProjectStore.removeRecent(url: url)
             return
         }
-        applyProject(project, url: url)
+        applyProject(project, url: url, password: nil)
+    }
+
+    private func configureProjectPassword() {
+        let alert = NSAlert()
+        alert.messageText = projects.activeProjectIsEncrypted ? "Change or Remove Project Password" : "Encrypt Project with Password"
+        alert.informativeText = "Enter a password to encrypt this .ghostpaste file with AES-GCM, or leave empty to remove encryption."
+        alert.addButton(withTitle: "Save Password")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.placeholderString = "Password (optional)"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let entered = field.stringValue
+        projects.activeProjectPassword = entered.isEmpty ? nil : entered
+        projects.activeProjectIsEncrypted = !entered.isEmpty
+        if projects.activeProjectURL != nil {
+            _ = saveCurrentProject(saveAs: false)
+        } else {
+            projects.isDirty = true
+        }
+    }
+
+    private func promptPassword(title: String, message: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "Unlock")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return field.stringValue
+    }
+
+    private func openTextFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, .sourceCode, .json, .data]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url,
+              let content = try? String(contentsOf: url, encoding: .utf8) else { return }
+        source = content
+        editedOutput = nil
+    }
+
+    private func runLocalAIAssist() {
+        let maskedSnapshot = result.text
+        let sourceSnapshot = source
+        let customRenameCandidates = result.replacements.filter {
+            ($0.kind == "CUSTOM" || $0.kind == "SECRET" || $0.kind == "NUMBER")
+                && customPlaceholders[$0.original] == nil
+        }
+        Task {
+            let suggestions = await LocalAIManager.shared.suggestSensitiveValues(
+                in: maskedSnapshot,
+                originalSource: sourceSnapshot
+            )
+            guard source == sourceSnapshot else { return }
+
+            var addedCount = 0
+            if !suggestions.isEmpty {
+                prefs.pushCustomUndo()
+                for item in suggestions {
+                    prefs.custom = CustomWords.merging(item.value, into: prefs.custom)
+                    if customPlaceholders[item.value] == nil,
+                       let normalized = Masker.normalizedCustomPlaceholder(item.label),
+                       !isPlaceholderInUse(normalized, excludingOriginal: item.value) {
+                        customPlaceholders[item.value] = normalized
+                    }
+                    addedCount += 1
+                }
+            }
+
+            var renamedCount = 0
+            if !customRenameCandidates.isEmpty {
+                let renameMap = await LocalAIManager.shared.suggestPlaceholderRenames(
+                    for: customRenameCandidates.map(\.replacement),
+                    in: maskedSnapshot
+                )
+                guard source == sourceSnapshot else { return }
+                for candidate in customRenameCandidates {
+                    if let suggestedLabel = renameMap[candidate.replacement],
+                       let normalized = Masker.normalizedCustomPlaceholder(suggestedLabel),
+                       normalized != candidate.replacement,
+                       !isPlaceholderInUse(normalized, excludingOriginal: candidate.original) {
+                        customPlaceholders[candidate.original] = normalized
+                        renamedCount += 1
+                    }
+                }
+            }
+
+            if addedCount > 0 || renamedCount > 0 {
+                masking.update(maskInput)
+                markProjectDirty()
+                var parts: [String] = []
+                if addedCount > 0 { parts.append("masked \(addedCount)") }
+                if renamedCount > 0 { parts.append("renamed \(renamedCount)") }
+                QuickMaskHUD.shared.show("AI Assist: \(parts.joined(separator: ", "))")
+            } else {
+                QuickMaskHUD.shared.show("AI Assist: no changes needed")
+            }
+        }
+    }
+
+    private func exportMaskedTextFile() {
+        let text = editedOutput ?? result.text
+        guard !text.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = "masked-output.txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? text.write(to: url, atomically: true, encoding: .utf8)
     }
 
     private func deleteCurrentProject() {
@@ -1348,12 +1600,16 @@ struct ContentView: View {
         projects.activeProjectID = nil
         projects.activeProjectURL = nil
         projects.activeProjectName = "Untitled Project"
+        projects.activeProjectPassword = nil
+        projects.activeProjectIsEncrypted = false
         projects.isDirty = false
+        cachedProjectPNGs.removeAll()
     }
 
-    private func applyProject(_ project: GhostPasteProject, url: URL) {
+    private func applyProject(_ project: GhostPasteProject, url: URL, password: String?) {
         autosaveTask?.cancel()
         restoringProject = true
+        cachedProjectPNGs.removeAll()
         source = project.textSource
         editedOutput = nil
         excluded = Set(project.excludedIDs)
@@ -1361,13 +1617,19 @@ struct ContentView: View {
         prefs.regexRules = project.regexRules
         customPlaceholders = project.customPlaceholders
         projects.projectMappings = project.unmaskMappings
-        let style = MaskStyle(rawValue: project.maskStyleRaw) ?? .placeholder
-        let boxes = project.imageBoxes.map(\.redactionBox)
         session.syncCustomPlaceholders(project.customPlaceholders)
-        session.restore(imageData: project.imagePNGData, boxes: boxes, style: style)
+        if !project.images.isEmpty {
+            session.restoreProjectImages(project.images, selectedIndex: project.selectedImageIndex)
+        } else {
+            let style = MaskStyle(rawValue: project.maskStyleRaw) ?? .placeholder
+            let boxes = project.imageBoxes.map(\.redactionBox)
+            session.restore(imageData: project.imagePNGData, boxes: boxes, style: style)
+        }
         projects.activeProjectID = project.id
         projects.activeProjectURL = url
         projects.activeProjectName = project.name
+        projects.activeProjectPassword = password
+        projects.activeProjectIsEncrypted = !(password ?? "").isEmpty
         projects.isDirty = false
         projects.recentProjects = ProjectStore.recordRecent(project, url: url)
         masking.update(maskInput)
@@ -1622,6 +1884,7 @@ struct ComparisonView: View {
     var isPlaceholderInUse: (String, String) -> Bool = { _, _ in false }
     var onRenamePlaceholder: (String, String, String) -> Void = { _, _, _ in }
     var onResetPlaceholder: (String, String) -> Void = { _, _ in }
+    var onSelectCard: (MaskReplacement) -> Void = { _ in }
     @State private var showingTable = false
     private var allMasked: Bool {
         !replacements.isEmpty && replacements.allSatisfy { !excluded.contains($0.id) }
@@ -1688,6 +1951,9 @@ struct ComparisonView: View {
                                 },
                                 onReset: {
                                     onResetPlaceholder(entry.original, entry.replacement)
+                                },
+                                onSelect: {
+                                    onSelectCard(entry)
                                 }
                             )
                         }
@@ -1719,6 +1985,7 @@ private struct ReplacementCard: View {
     let isPlaceholderInUse: (String, String) -> Bool
     let onRename: (String) -> Void
     let onReset: () -> Void
+    var onSelect: () -> Void = {}
     @State private var expanded = false
 
     var body: some View {
@@ -1774,6 +2041,8 @@ private struct ReplacementCard: View {
         .background(Color.white, in: RoundedRectangle(cornerRadius: 11))
         .overlay(RoundedRectangle(cornerRadius: 11).stroke(color.opacity(isMasked ? 0.35 : 0.15)))
         .shadow(color: .black.opacity(0.035), radius: 3, y: 2)
+        .contentShape(RoundedRectangle(cornerRadius: 11))
+        .onTapGesture { onSelect() }
     }
 }
 
@@ -1881,6 +2150,9 @@ struct WorkspaceHeader: View {
                 Button("Save Project…", systemImage: "square.and.arrow.down") { projects.onSaveProject() }
                 Button("Save Project As…", systemImage: "doc.badge.plus") { projects.onSaveProjectAs() }
                 Button("Rename Project…", systemImage: "pencil") { projects.onRenameProject() }
+                Button(projects.activeProjectIsEncrypted ? "Change Password…" : "Encrypt with Password…", systemImage: "lock") {
+                    projects.onSetProjectPassword()
+                }
                 Divider()
                 Button("New Project", systemImage: "plus.square") { projects.onNewProject() }
                 Button("Open Project…", systemImage: "folder") { projects.onOpenProject() }

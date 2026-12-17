@@ -1,6 +1,34 @@
 import Carbon.HIToolbox
 import Foundation
 
+enum HotkeyCombo: String, CaseIterable, Sendable {
+    case off
+    case ctrlOption
+    case ctrlShift
+    case optionShift
+    case cmdOption
+
+    var modifiers: UInt32 {
+        switch self {
+        case .off: 0
+        case .ctrlOption: UInt32(controlKey | optionKey)
+        case .ctrlShift: UInt32(controlKey | shiftKey)
+        case .optionShift: UInt32(optionKey | shiftKey)
+        case .cmdOption: UInt32(cmdKey | optionKey)
+        }
+    }
+
+    var symbolPrefix: String {
+        switch self {
+        case .off: "Off"
+        case .ctrlOption: "⌃⌥"
+        case .ctrlShift: "⌃⇧"
+        case .optionShift: "⌥⇧"
+        case .cmdOption: "⌘⌥"
+        }
+    }
+}
+
 enum QuickMaskHotkey: String, CaseIterable, Identifiable, Sendable {
     case off
     case ctrlOptionM
@@ -10,51 +38,102 @@ enum QuickMaskHotkey: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    var title: String {
+    var combo: HotkeyCombo {
         switch self {
-        case .off: "Off"
-        case .ctrlOptionM: "⌃⌥M"
-        case .ctrlShiftM: "⌃⇧M"
-        case .optionShiftM: "⌥⇧M"
-        case .cmdOptionM: "⌘⌥M"
+        case .off: .off
+        case .ctrlOptionM: .ctrlOption
+        case .ctrlShiftM: .ctrlShift
+        case .optionShiftM: .optionShift
+        case .cmdOptionM: .cmdOption
         }
     }
 
+    var title: String { combo == .off ? "Off" : "\(combo.symbolPrefix)M" }
     var keyCode: UInt32 { UInt32(kVK_ANSI_M) }
+    var modifiers: UInt32 { combo.modifiers }
+}
 
-    var modifiers: UInt32 {
+enum QuickUnmaskHotkey: String, CaseIterable, Identifiable, Sendable {
+    case off
+    case ctrlOptionU
+    case ctrlShiftU
+    case optionShiftU
+    case cmdOptionU
+
+    var id: String { rawValue }
+
+    var combo: HotkeyCombo {
         switch self {
-        case .off: 0
-        case .ctrlOptionM: UInt32(controlKey | optionKey)
-        case .ctrlShiftM: UInt32(controlKey | shiftKey)
-        case .optionShiftM: UInt32(optionKey | shiftKey)
-        case .cmdOptionM: UInt32(cmdKey | optionKey)
+        case .off: .off
+        case .ctrlOptionU: .ctrlOption
+        case .ctrlShiftU: .ctrlShift
+        case .optionShiftU: .optionShift
+        case .cmdOptionU: .cmdOption
         }
     }
+
+    var title: String { combo == .off ? "Off" : "\(combo.symbolPrefix)U" }
+    var keyCode: UInt32 { UInt32(kVK_ANSI_U) }
+    var modifiers: UInt32 { combo.modifiers }
 }
 
 @MainActor
 final class GlobalHotKeyManager {
     static let shared = GlobalHotKeyManager()
 
-    private var hotKeyRef: EventHotKeyRef?
+    private var hotKeys: [UInt32: (ref: EventHotKeyRef, action: @MainActor () -> Void)] = [:]
     private var handlerRef: EventHandlerRef?
-    private var handler: (@MainActor () -> Void)?
 
     func register(_ hotkey: QuickMaskHotkey, action: @escaping @MainActor () -> Void) {
-        unregister()
-        guard hotkey != .off else { return }
-        handler = action
+        registerHotKey(id: 1, keyCode: hotkey.keyCode, modifiers: hotkey.modifiers, enabled: hotkey != .off, action: action)
+    }
 
+    func registerUnmask(_ hotkey: QuickUnmaskHotkey, action: @escaping @MainActor () -> Void) {
+        registerHotKey(id: 2, keyCode: hotkey.keyCode, modifiers: hotkey.modifiers, enabled: hotkey != .off, action: action)
+    }
+
+    private func registerHotKey(
+        id: UInt32,
+        keyCode: UInt32,
+        modifiers: UInt32,
+        enabled: Bool,
+        action: @escaping @MainActor () -> Void
+    ) {
+        unregister(id: id)
+        guard enabled else { return }
+        ensureEventHandlerInstalled()
+
+        var ref: EventHotKeyRef?
+        let hotKeyID = EventHotKeyID(signature: 0x524C4E53, id: id) // 'RLNS'
+        RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        if let ref {
+            hotKeys[id] = (ref, action)
+        }
+    }
+
+    private func ensureEventHandlerInstalled() {
+        guard handlerRef == nil else { return }
         var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, userData in
-                guard let userData else { return noErr }
+            { _, event, userData in
+                guard let userData, let event else { return noErr }
+                var hotKeyID = EventHotKeyID()
+                let status = GetEventParameter(
+                    event,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hotKeyID
+                )
+                guard status == noErr else { return noErr }
                 let manager = Unmanaged<GlobalHotKeyManager>.fromOpaque(userData).takeUnretainedValue()
+                let id = hotKeyID.id
                 Task { @MainActor in
-                    manager.handler?()
+                    manager.hotKeys[id]?.action()
                 }
                 return noErr
             },
@@ -63,20 +142,21 @@ final class GlobalHotKeyManager {
             selfPtr,
             &handlerRef
         )
-
-        let hotKeyID = EventHotKeyID(signature: 0x524C4E53, id: 1) // 'RLNS'
-        RegisterEventHotKey(hotkey.keyCode, hotkey.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
     }
 
-    func unregister() {
-        if let hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
-            self.hotKeyRef = nil
+    func unregister(id: UInt32) {
+        if let existing = hotKeys.removeValue(forKey: id) {
+            UnregisterEventHotKey(existing.ref)
         }
-        if let handlerRef {
+        if hotKeys.isEmpty, let handlerRef {
             RemoveEventHandler(handlerRef)
             self.handlerRef = nil
         }
-        handler = nil
+    }
+
+    func unregister() {
+        for id in Array(hotKeys.keys) {
+            unregister(id: id)
+        }
     }
 }

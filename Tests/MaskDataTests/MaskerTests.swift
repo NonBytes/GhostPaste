@@ -155,7 +155,7 @@ import Testing
 @Test func masksWrappedSecretAcrossNewlineWithoutEatingNextWord() {
     let input = "ข้อความปกติ\nPASSWORD=EC7A1F8E20E0409B028BC4D003F9AAF9834C5318\n62A5482B519D8D43B2D41D77 ข้อความถัดไป"
     let result = Masker.mask(input, custom: "")
-    #expect(result.text == "ข้อความปกติ\n[SECRET_1] ข้อความถัดไป")
+    #expect(result.text == "ข้อความปกติ\nPASSWORD=[SECRET_1] ข้อความถัดไป")
     #expect(!result.text.contains("62A5482B519D8D43B2D41D77"))
 }
 
@@ -217,4 +217,123 @@ import Testing
     let legacyDecoded = try JSONDecoder().decode(GhostPasteProject.self, from: legacyJSON)
     #expect(legacyDecoded.name == "Legacy")
     #expect(legacyDecoded.customPlaceholders.isEmpty)
+}
+
+@Test func smartPlaceholderNamingUsesCompoundKeysAndKeepsGenericSecret() {
+    let input = "DB_NAME=prod_db API_KEY=sk_live_1234567890abcdef DB_SERVER=v2:abc12345 AUTO_LOGIN_PASSWORD=secret token=abcdef1234567890"
+    let result = Masker.mask(input, custom: "", regexRules: RegexRule.presets, smartNaming: true)
+    #expect(result.text == "[DB_NAME_1] API_KEY=[API_KEY_1] DB_SERVER=[DB_SERVER_1] AUTO_LOGIN_PASSWORD=[AUTO_LOGIN_PASSWORD_1] token=[SECRET_1]")
+}
+
+@Test func consecutiveIniLinesWithV2SecretsKeepLineBreaks() {
+    let input = """
+    PASSWORD=v2:dlSqsw+OoiYXX1pyMicNKG7Ye6yGn3aqeCkPAM9dY5o=
+    DB_SERVER=v2:E78dlQqhxIEk1Hyo04TRtdWgBp1MvcP4v263YiHBGuA=
+    USERNAME=v2:H5Ribjjk9jwxfjRZ5QrEDtnjxkNDHFC2fEwciG9rOvg=
+    DB_NAME=v2:Qeh0cuMrqx6clkm5PGZM2udPIXogaVpOw+UsbBKtqQY=
+    """
+    let result = Masker.mask(input, custom: "", smartNaming: true)
+    #expect(result.text.components(separatedBy: "\n").count == 4)
+    #expect(result.text == """
+    PASSWORD=[SECRET_1]
+    DB_SERVER=[DB_SERVER_1]
+    USERNAME=[SECRET_2]
+    DB_NAME=[DB_NAME_1]
+    """)
+}
+
+@Test func unmaskReplySegmentsMarkRestoredSpans() {
+    let mappings = [UnmaskMapping(placeholder: "[DB_PASS]", original: "hunter2", source: "Text")]
+    let res = Masker.unmaskReply("Use [DB_PASS] to connect", using: mappings)
+    #expect(res.text == "Use hunter2 to connect")
+    #expect(res.segments == [
+        UnmaskTextSegment(text: "Use ", placeholder: nil),
+        UnmaskTextSegment(text: "hunter2", placeholder: "[DB_PASS]"),
+        UnmaskTextSegment(text: " to connect", placeholder: nil)
+    ])
+}
+
+@Test func encryptedProjectRoundTripAndMultiImagePersistence() throws {
+    let img1 = SavedProjectImage(name: "Screen 1", pngData: Data([1, 2, 3, 4]), boxes: [])
+    let img2 = SavedProjectImage(name: "Screen 2", pngData: Data([5, 6, 7, 8]), boxes: [])
+    let project = GhostPasteProject(
+        name: "Secret Proj",
+        textSource: "hello",
+        images: [img1, img2],
+        selectedImageIndex: 1
+    )
+    let encrypted = try ProjectStore.exportData(project, password: "my-strong-password")
+    #expect(ProjectStore.isEncrypted(encrypted))
+
+    #expect(throws: ProjectStoreError.passwordRequired) {
+        _ = try ProjectStore.importProject(from: encrypted, password: nil)
+    }
+    #expect(throws: ProjectStoreError.invalidPassword) {
+        _ = try ProjectStore.importProject(from: encrypted, password: "wrong-password")
+    }
+    let decrypted = try ProjectStore.importProject(from: encrypted, password: "my-strong-password")
+    #expect(decrypted.name == "Secret Proj")
+    #expect(decrypted.images.count == 2)
+    #expect(decrypted.selectedImageIndex == 1)
+}
+
+@Test func quickUnmaskHotkeyDefaultsAndModifiers() {
+    #expect(QuickUnmaskHotkey.ctrlOptionU.title == "⌃⌥U")
+    #expect(QuickUnmaskHotkey.off.modifiers == 0)
+    #expect(QuickUnmaskHotkey.ctrlOptionU.keyCode != QuickMaskHotkey.ctrlOptionM.keyCode)
+}
+
+@Test func localAIParseSuggestionsFiltersHallucinationsAndSanitizesLabels() {
+    let source = "Customer Somchai has door pin 4499 and [SECRET_1]."
+    let raw = """
+    Here is the JSON:
+    [
+      {"value": "Somchai", "label": "customer name"},
+      {"value": "4499", "label": "door pin!"},
+      {"value": "NonExistentValue", "label": "FAKE"},
+      {"value": "[SECRET_1]", "label": "DUP"},
+      {"value": "Somchai", "label": "DUPLICATE"}
+    ]
+    """
+    let parsed = LocalAIManager.parseSuggestions(from: raw, sourceText: source)
+    #expect(parsed == [
+        LocalAISuggestion(value: "Somchai", label: "CUSTOMER_NAME"),
+        LocalAISuggestion(value: "4499", label: "DOOR_PIN")
+    ])
+
+    let echoedPromptOutput = """
+    > Customer Somchai has [SECRET_1] and door pin 4499 on [IP_1].
+    ```json
+    [
+      {"value": "Somchai", "label": "CUSTOMER_NAME"},
+      {"value": "4499", "label": "DOOR_PIN"}
+    ]
+    ```
+    [ Prompt: 5604.6 t/s | Generation: 343.0 t/s ]
+    """
+    let parsedEchoed = LocalAIManager.parseSuggestions(from: echoedPromptOutput, sourceText: source)
+    #expect(parsedEchoed == [
+        LocalAISuggestion(value: "Somchai", label: "CUSTOMER_NAME"),
+        LocalAISuggestion(value: "4499", label: "DOOR_PIN")
+    ])
+}
+
+@Test func localAIParseRenameSuggestionsKeepsUncertainAndFiltersInvalid() {
+    let raw = """
+    > Placeholders: [CUSTOM_1], [SECRET_1], [NUMBER_1]
+    ```json
+    [
+      {"placeholder": "[CUSTOM_1]", "label": "customer name"},
+      {"placeholder": "[SECRET_1]", "label": "KEEP"},
+      {"placeholder": "[NUMBER_1]", "label": "NONE"},
+      {"placeholder": "[OTHER_1]", "label": "IGNORED"}
+    ]
+    ```
+    [ Prompt: 5000.0 t/s | Generation: 300.0 t/s ]
+    """
+    let parsed = LocalAIManager.parseRenameSuggestions(
+        from: raw,
+        allowedPlaceholders: ["[CUSTOM_1]", "[SECRET_1]", "[NUMBER_1]"]
+    )
+    #expect(parsed == ["[CUSTOM_1]": "CUSTOMER_NAME"])
 }

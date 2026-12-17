@@ -12,6 +12,62 @@ final class ScrollSyncCoordinator: NSObject {
     weak var right: NSScrollView?
     var isEnabled = true
     private var syncing = false
+    private var lastRevealKey: String?
+    private var lastRevealLocation = 0
+
+    @MainActor
+    func revealMatch(original: String, placeholder: String) {
+        guard !original.isEmpty else { return }
+        let searchFrom: Int
+        if lastRevealKey == original {
+            searchFrom = lastRevealLocation
+        } else {
+            lastRevealKey = original
+            searchFrom = 0
+        }
+
+        if let leftView = left?.documentView as? NSTextView {
+            let nsLeft = leftView.string as NSString
+            var range = nsLeft.range(of: original, options: [], range: NSRange(location: min(searchFrom, nsLeft.length), length: max(0, nsLeft.length - min(searchFrom, nsLeft.length))))
+            if range.location == NSNotFound, searchFrom > 0 {
+                range = nsLeft.range(of: original)
+            }
+            if range.location != NSNotFound {
+                lastRevealLocation = range.location + range.length
+                leftView.window?.makeFirstResponder(leftView)
+                leftView.setSelectedRange(range)
+                leftView.scrollRangeToVisible(range)
+                leftView.showFindIndicator(for: range)
+            }
+        }
+
+        if let rightView = right?.documentView as? NSTextView {
+            let nsRight = rightView.string as NSString
+            var range = nsRight.range(of: placeholder)
+            if range.location == NSNotFound {
+                range = nsRight.range(of: original)
+            }
+            if range.location != NSNotFound {
+                rightView.scrollRangeToVisible(range)
+                rightView.showFindIndicator(for: range)
+            }
+        }
+    }
+
+    @MainActor
+    func scrollToTop() {
+        Task { @MainActor in
+            await Task.yield()
+            if let leftView = left?.documentView as? NSTextView {
+                leftView.setSelectedRange(NSRange(location: 0, length: 0))
+                leftView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+            }
+            if let rightView = right?.documentView as? NSTextView {
+                rightView.setSelectedRange(NSRange(location: 0, length: 0))
+                rightView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+            }
+        }
+    }
 
     static func syncedY(sourceOffset: CGFloat, sourceMax: CGFloat, targetMax: CGFloat) -> CGFloat {
         guard sourceMax > 0, targetMax > 0 else { return 0 }
@@ -113,6 +169,15 @@ final class MaskingNSTextView: NSTextView {
         guard selectedRange().length > 0 else { return "" }
         return (string as NSString).substring(with: selectedRange())
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func selectedText() -> String {
+        let ns = string as NSString
+        let range = selectedRange()
+        guard range.location != NSNotFound, range.length > 0, range.location + range.length <= ns.length else {
+            return ""
+        }
+        return ns.substring(with: range)
     }
 
     @objc func maskCurrentSelection() {

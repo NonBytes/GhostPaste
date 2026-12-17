@@ -21,6 +21,7 @@
 		478300310ED04BEE62A1647E /* CustomWordsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BFF78BD2578C17910CE0A73 /* CustomWordsView.swift */; };
 		49F0954D8F8DABC3885FBF54 /* ImagePanScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FD06285DD3EE0E393FAA05C /* ImagePanScrollView.swift */; };
 		5C89B576516A23CF17396D04 /* RedactLens.icns in Resources */ = {isa = PBXBuildFile; fileRef = 9886B2C59D8E556C15E3A048 /* RedactLens.icns */; };
+		625C26F202F639908BD42447 /* LocalAIAssist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5BFC07FFA7627B5A159F93 /* LocalAIAssist.swift */; };
 		760A0309431333C3C9F361B9 /* TextMaskSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD28A48ADB92A07D67168138 /* TextMaskSession.swift */; };
 		77D82E6113415CD5F2C17DE9 /* GhostPaste.png in Resources */ = {isa = PBXBuildFile; fileRef = A872FD6759CC3B899A8C545D /* GhostPaste.png */; };
 		77F128C64748B33F93489587 /* ExpandedTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60FE22356AA732CCCC061C56 /* ExpandedTextEditor.swift */; };
@@ -57,6 +58,7 @@
 
 /* Begin PBXFileReference section */
 		04B2CB5FE06714C64A540D36 /* ImagePanScrollViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePanScrollViewTests.swift; sourceTree = "<group>"; };
+		0C5BFC07FFA7627B5A159F93 /* LocalAIAssist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAIAssist.swift; sourceTree = "<group>"; };
 		10FC7D8EDB323242E363C69F /* ProjectStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectStore.swift; sourceTree = "<group>"; };
 		1492A3BE2A27297C822ED51D /* CustomWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomWordsTests.swift; sourceTree = "<group>"; };
 		1AAFA481D416B5E825930F2D /* readme-text-preview.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "readme-text-preview.png"; sourceTree = "<group>"; };
@@ -120,6 +122,7 @@
 				4FD06285DD3EE0E393FAA05C /* ImagePanScrollView.swift */,
 				69B5C518A4277695C802B7E2 /* ImageRedaction.swift */,
 				859D02B79A212F0730D19D1E /* ImageWorkspace.swift */,
+				0C5BFC07FFA7627B5A159F93 /* LocalAIAssist.swift */,
 				23AA9A2DD230338C568B9263 /* MaskDataApp.swift */,
 				730DD4E7F13FA5F60D3A33A0 /* Masker.swift */,
 				69B228F14F6F8D46CBF66145 /* OCRService.swift */,
@@ -274,6 +277,7 @@
 				49F0954D8F8DABC3885FBF54 /* ImagePanScrollView.swift in Sources */,
 				08654FFC7D402A9E9BF8949C /* ImageRedaction.swift in Sources */,
 				1F357ACD7527DF729138AF66 /* ImageWorkspace.swift in Sources */,
+				625C26F202F639908BD42447 /* LocalAIAssist.swift in Sources */,
 				87872720494F96753F5FC6D0 /* MaskDataApp.swift in Sources */,
 				F2BF16797809E89EC3D9DCF6 /* Masker.swift in Sources */,
 				2FD4820D7AB0ADCE51EE3D90 /* OCRService.swift in Sources */,

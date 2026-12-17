@@ -26,6 +26,7 @@ enum PDFResolutionOption: Int, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @Bindable var prefs: AppPreferences
+    @State private var localAI = LocalAIManager.shared
     let openWords: () -> Void
     let openRegex: () -> Void
 
@@ -44,10 +45,21 @@ struct SettingsView: View {
                     Toggle("Hide Dock icon when window is closed", isOn: $prefs.hideDockIcon)
                         .toggleStyle(ThemeToggleStyle())
                     HStack {
-                        Text("Global Hotkey").font(.callout)
+                        Text("Quick Mask Hotkey").font(.callout)
                         Spacer()
-                        Picker("Global Hotkey", selection: $prefs.quickMaskHotkey) {
+                        Picker("Quick Mask Hotkey", selection: $prefs.quickMaskHotkey) {
                             ForEach(QuickMaskHotkey.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 130)
+                    }
+                    HStack {
+                        Text("Quick Unmask Hotkey").font(.callout)
+                        Spacer()
+                        Picker("Quick Unmask Hotkey", selection: $prefs.quickUnmaskHotkey) {
+                            ForEach(QuickUnmaskHotkey.allCases) { option in
                                 Text(option.title).tag(option)
                             }
                         }
@@ -60,6 +72,8 @@ struct SettingsView: View {
 
                 sectionCard(title: "Detection & Rules", systemImage: "checklist") {
                     Toggle("Auto-detect personal data & secrets", isOn: $prefs.automatic)
+                        .toggleStyle(ThemeToggleStyle())
+                    Toggle("Smart placeholder names (e.g. DB_PASSWORD)", isOn: $prefs.smartPlaceholderNaming)
                         .toggleStyle(ThemeToggleStyle())
                     Toggle("Detect names & orgs (on-device)", isOn: $prefs.detectNames)
                         .toggleStyle(ThemeToggleStyle())
@@ -78,6 +92,49 @@ struct SettingsView: View {
                             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(ActionButtonStyle())
+                }
+
+                sectionCard(title: "Local AI Assist (Qwen2.5-0.5B)", systemImage: "sparkles") {
+                    Toggle("Enable Local AI Assist (Qwen2.5-0.5B)", isOn: $prefs.localAIAssist)
+                        .toggleStyle(ThemeToggleStyle())
+                    Text("Runs 100% on-device after downloading (~398 MB). Suggests missed sensitive values and placeholder names without replacing regex detection.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if !localAI.isRuntimeAvailable {
+                        Label("Install llama.cpp (`brew install llama.cpp`) to run Qwen2.5-0.5B locally.", systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    HStack(spacing: 10) {
+                        if localAI.isDownloading {
+                            ProgressView(value: localAI.downloadProgress)
+                                .frame(maxWidth: .infinity)
+                            Text("\(Int(localAI.downloadProgress * 100))%")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Button("Cancel") { localAI.cancelDownload() }
+                                .buttonStyle(ActionButtonStyle())
+                        } else if localAI.isModelDownloaded {
+                            Label("Qwen2.5-0.5B ready", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.green)
+                            Spacer()
+                            Button("Delete Model", role: .destructive) { localAI.deleteModel() }
+                                .buttonStyle(ActionButtonStyle())
+                        } else {
+                            Label("Model not downloaded", systemImage: "arrow.down.circle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Download Model (~398 MB)") { localAI.downloadModel() }
+                                .buttonStyle(ActionButtonStyle(primary: true))
+                        }
+                    }
+                    if let status = localAI.statusMessage {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                 }
 
                 sectionCard(title: "Projects", systemImage: "folder") {
