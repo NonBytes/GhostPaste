@@ -45,6 +45,20 @@ Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://gith
 
 > **Note:** Thai names/places are not auto-detected—add them via **Custom words** or **Regex Rules** (or back them up via **Actions → Export Rules Profile…**), and always review before sharing.
 
+## Adding Support for Your Language
+
+GhostPaste ships with English + Thai OCR and Thai phone/ID patterns out of the box, and you can extend it for any language or region:
+
+### Without editing code (in-app)
+- Add local names, company names, or addresses via **Manage masking words** (or import a `.txt` word list).
+- Add regional phone numbers, national IDs, or tax IDs via **Regex Rules** (ICU syntax) and share/back them up with **Actions → Export Rules Profile…** (`.json`).
+
+### In code (fork or PR)
+1. **Detection patterns ([`Sources/MaskData/Masker.swift`](Sources/MaskData/Masker.swift))** — Add or update `PHONE`, `ID`, or custom category patterns in `Masker.rules` (using ICU regex). Note that `NLTagger` name/org detection works best for Latin-script languages; non-Latin names are better covered with Custom words or Regex Rules.
+2. **Image OCR languages ([`Sources/MaskData/ImageRedaction.swift`](Sources/MaskData/ImageRedaction.swift))** — In `OCRService.makeRequest()`, append your BCP-47 language code (for example `"ja-JP"`, `"ko-KR"`, `"zh-Hans"`, `"de-DE"`) if present in `request.supportedRecognitionLanguages()`. Keep `automaticallyDetectsLanguage = true` for mixed-script screenshots.
+3. **UI translation** — UI labels in `Sources/MaskData/` are currently English strings; add a `Localizable.xcstrings` String Catalog if you want to localize menus and buttons.
+4. **Tests ([`Tests/MaskDataTests/`](Tests/MaskDataTests/))** — Add test cases with synthetic phone/ID samples for your locale and run `swift test` to verify there are no false-positive regressions.
+
 ## Build & Test
 
 Requires Xcode (**Swift 6.0+**), macOS 14+, and `xcodegen` (only if regenerating `MaskData.xcodeproj`).
