@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0-beta.1 — 2026-12-17 (Pre-release)
+
+- Add **Unmask** top workspace tab (`UnmaskReplyView`) with side-by-side AI reply input and restored output, plus an **Active mappings** right sidebar showing combined Text/Image/Quick Mask placeholders, source badges, and live `Matched` highlights.
+- Synchronize placeholder numbering across **Text** and **Image** modes (`Masker.nextPlaceholder`, `RedactionBox.resolvedLabel`, `ImageSession.syncReservedPlaceholders`) so distinct values never collide and identical values share the same placeholder.
+- Add **Import… / Export…** (`.json`) for Unmask mappings (`RulesStore.exportUnmaskData`, `importUnmaskMappings`) and **Unmask Clipboard Reply** in the Menu Bar.
+
 ## 0.7.0 — 2026-12-17
 
 - Rebrand the app and repository from RedactLens to **GhostPaste** (`NonBytes/GhostPaste`) with a stealth indigo theme (`#574AF0` → `#1C174F`).
