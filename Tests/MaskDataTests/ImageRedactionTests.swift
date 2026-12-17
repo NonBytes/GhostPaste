@@ -397,3 +397,16 @@ import UniformTypeIdentifiers
     let untouched = ImageRedaction.prepareForOCR(large)
     #expect(untouched.width == 2400 && untouched.height == 1600)
 }
+
+@Test func imageLabelAllocatorReusesMappingsWithoutRenumberingGroups() {
+    let boxes = [
+        RedactionBox(label: "EMAIL", rect: .zero, originalText: "new@example.com"),
+        RedactionBox(label: "EMAIL", rect: .zero, originalText: "old@example.com"),
+        RedactionBox(label: "EMAIL", rect: .zero, originalText: "new@example.com"),
+        RedactionBox(label: "Manual", rect: .zero, originalText: "")
+    ]
+    let labels = RedactionBox.placeholderLabels(for: boxes,
+        reservedPlaceholders: ["[EMAIL_1]": "old@example.com", "[Manual_1]": ""],
+        customPlaceholders: ["absent": "[EMAIL_2]"])
+    #expect(labels == ["[EMAIL_3]", "[EMAIL_1]", "[EMAIL_3]", "[Manual_2]"])
+}

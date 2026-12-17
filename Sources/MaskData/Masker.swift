@@ -187,23 +187,54 @@ enum Masker {
         reservedPlaceholders: [String: String],
         customPlaceholders: [String: String] = [:]
     ) -> String {
-        if !original.isEmpty, let custom = customPlaceholders[original], !custom.isEmpty {
-            return custom
+        PlaceholderAllocator(reserved: reservedPlaceholders, custom: customPlaceholders)
+            .next(for: kind, original: original, counts: &counts)
+    }
+
+    /// Build the reverse lookup once per masking run, rather than scanning every
+    /// saved mapping and rebuilding the set of custom labels for every value.
+    struct PlaceholderAllocator {
+        let custom: [String: String]
+        let occupied: Set<String>
+        let reservedByKind: [String: [String: String]]
+
+        init(reserved: [String: String], custom: [String: String]) {
+            self.custom = custom
+            occupied = Set(reserved.keys).union(custom.values)
+            var index: [String: [String: String]] = [:]
+            for (label, original) in reserved {
+                guard let kind = placeholderKind(label), index[kind]?[original] == nil else { continue }
+                index[kind, default: [:]][original] = label
+            }
+            reservedByKind = index
         }
-        if !original.isEmpty,
-           let matched = reservedPlaceholders.first(where: {
-               $0.value == original && placeholderKind($0.key) == kind
-           }) {
-            return matched.key
+
+        func next(for kind: String, original: String, counts: inout [String: Int]) -> String {
+            if !original.isEmpty {
+                if let label = custom[original], !label.isEmpty { return label }
+                if let label = reservedByKind[kind]?[original] { return label }
+            }
+            var next = counts[kind, default: 0] + 1
+            while occupied.contains("[\(kind)_\(next)]") { next += 1 }
+            counts[kind] = next
+            return "[\(kind)_\(next)]"
         }
-        let reservedCustomTargets = customPlaceholders.isEmpty ? Set<String>() : Set(customPlaceholders.values)
-        var next = counts[kind, default: 0] + 1
-        while reservedPlaceholders["[\(kind)_\(next)]"] != nil
-                || reservedCustomTargets.contains("[\(kind)_\(next)]") {
-            next += 1
+    }
+
+    /// Edits are collected right-to-left to preserve existing placeholder numbering.
+    /// Rebuild left-to-right so each replacement does not copy the rest of the string.
+    private static func applying(_ edits: [(Range<String.Index>, String)], to text: String) -> String {
+        guard !edits.isEmpty else { return text }
+        var rebuilt = String()
+        rebuilt.reserveCapacity(text.utf8.count)
+        var cursor = text.startIndex
+        for (range, replacement) in edits.reversed() {
+            rebuilt.append(contentsOf: text[cursor..<range.lowerBound])
+            rebuilt.append(replacement)
+            cursor = range.upperBound
         }
-        counts[kind] = next
-        return "[\(kind)_\(next)]"
+        rebuilt.append(contentsOf: text[cursor...])
+        return rebuilt
     }
 
     static func smartPlaceholderKind(
@@ -257,6 +288,7 @@ enum Masker {
         var text = input
         var counts: [String: Int] = [:]
         var replacements: [String: String] = [:]
+        let allocator = PlaceholderAllocator(reserved: reservedPlaceholders, custom: customPlaceholders)
         // Private-use sentinels avoid re-matching placeholders and custom values.
         var prefix = "\u{E000}"
         while input.contains(prefix) { prefix += "\u{E000}" }
@@ -280,9 +312,7 @@ enum Masker {
             if let existing = replacements[key] { return existing }
             let original = resolveSentinels(in: value)
             let resolvedKind = smartNaming ? smartPlaceholderKind(for: kind, original: original, in: text, matchStart: matchStart) : kind
-            let label = nextPlaceholder(for: resolvedKind, original: original, counts: &counts,
-                                        reservedPlaceholders: reservedPlaceholders,
-                                        customPlaceholders: customPlaceholders)
+            let label = allocator.next(for: resolvedKind, original: original, counts: &counts)
             let sentinel = prefix + String(UnicodeScalar(0xF0000 + pending.count)!) + prefix
             replacements[key] = sentinel
             sentinelToOriginal[sentinel] = original
@@ -293,12 +323,16 @@ enum Masker {
         // Replace the whole match; zero-length matches do not represent data.
         for rule in regexRules where rule.isEnabled && rule.validationError == nil {
             guard let regex = try? NSRegularExpression(pattern: rule.pattern) else { continue }
-            for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            var edits: [(Range<String.Index>, String)] = []
+            edits.reserveCapacity(matches.count)
+            for match in matches.reversed() {
                 guard match.range.length > 0, let range = Range(match.range, in: text) else { continue }
                 let value = String(text[range])
                 let replacement = placeholder(value, kind: rule.kind, at: range.lowerBound)
-                text.replaceSubrange(range, with: replacement)
+                edits.append((range, replacement))
             }
+            text = applying(edits, to: text)
         }
         let lines: [String] = custom.components(separatedBy: CharacterSet.newlines)
         let trimmed: [String] = lines.map { $0.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines) }
@@ -335,21 +369,7 @@ enum Masker {
                     edits.append((extended, replacement))
                     nextStart = extended.lowerBound
                 }
-                guard !edits.isEmpty else { continue }
-                var rebuilt = String()
-                rebuilt.reserveCapacity(text.utf8.count)
-                var cursor = text.startIndex
-                for (range, replacement) in edits.reversed() {
-                    if cursor < range.lowerBound {
-                        rebuilt.append(contentsOf: text[cursor..<range.lowerBound])
-                    }
-                    rebuilt.append(replacement)
-                    cursor = range.upperBound
-                }
-                if cursor < text.endIndex {
-                    rebuilt.append(contentsOf: text[cursor...])
-                }
-                text = rebuilt
+                text = applying(edits, to: text)
             }
         }
         if detectNames && !text.isEmpty {

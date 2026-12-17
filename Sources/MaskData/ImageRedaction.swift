@@ -73,19 +73,14 @@ struct RedactionBox: Identifiable, Equatable {
     ) -> [String] {
         var counts: [String: Int] = [:]
         var seen: [String: String] = [:]
+        let allocator = Masker.PlaceholderAllocator(reserved: reservedPlaceholders, custom: customPlaceholders)
         return boxes.map { box in
             if !ignoreResolved, reservedPlaceholders.isEmpty, customPlaceholders.isEmpty, let resolved = box.resolvedLabel {
                 return resolved
             }
             if let key = box.groupKey, let existing = seen[key] { return existing }
             let kind = box.label.replacingOccurrences(of: " · ", with: "_")
-            let label = Masker.nextPlaceholder(
-                for: kind,
-                original: box.originalText,
-                counts: &counts,
-                reservedPlaceholders: reservedPlaceholders,
-                customPlaceholders: customPlaceholders
-            )
+            let label = allocator.next(for: kind, original: box.originalText, counts: &counts)
             if let key = box.groupKey { seen[key] = label }
             return label
         }

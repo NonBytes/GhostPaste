@@ -383,3 +383,25 @@ import Testing
     let clamped = ScrollSyncCoordinator.lineRange(forOneBasedLine: 99, in: text)
     #expect((text as NSString).substring(with: clamped) == "third")
 }
+
+@Test func allocatorKeepsCustomPriorityKindsAndOccupiedLabels() {
+    let reserved = ["[EMAIL_1]": "same@example.com", "[CUSTOM_7]": "same@example.com",
+                    "[EMAIL_3]": "old@example.com"]
+    let custom = ["same@example.com": "[PRIMARY]", "absent": "[EMAIL_2]"]
+    let result = Masker.mask("new@example.com same@example.com old@example.com", custom: "",
+                             reservedPlaceholders: reserved, customPlaceholders: custom)
+    #expect(result.text == "[EMAIL_4] [PRIMARY] [EMAIL_3]")
+    let literal = Masker.mask("same@example.com", custom: "same@example.com", automatic: false,
+                              reservedPlaceholders: reserved)
+    #expect(literal.text == "[CUSTOM_7]")
+}
+
+@Test func allocatorPreservesThousandsOfReservedLabels() {
+    let reserved = Dictionary(uniqueKeysWithValues: (1...1_000).map {
+        ("[EMAIL_\($0)]", "client\($0)@example.com")
+    })
+    let input = (1...1_000).map { "client\($0)@example.com" }.joined(separator: "\n")
+    let result = Masker.mask(input, custom: "", reservedPlaceholders: reserved)
+    #expect(result.text == (1...1_000).map { "[EMAIL_\($0)]" }.joined(separator: "\n"))
+    #expect(result.replacements.count == 1_000)
+}
