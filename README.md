@@ -69,20 +69,20 @@ GhostPaste ships with English + Thai OCR and Thai phone/ID patterns out of the b
 
 ## Roadmap
 
-Planned improvements after `v1.0.4`:
+Implemented in `v1.1.0`:
 
 - **Detection & Format Support**
-  - [ ] Thai National ID checksum validation (13-digit checksum to reduce false positives on generic numeric IDs)
-  - [ ] Value-only secret masking for JSON, YAML, and SQL dumps (preserving field/column keys)
+  - [x] Thai National ID checksum validation (13-digit checksum to reduce false positives on generic numeric IDs)
+  - [x] Value-only secret masking for JSON, YAML, and SQL dumps (preserving field/column keys)
 - **Text & Unmask UX**
-  - [ ] Find (`⌘F`) and Jump to Line (`⌘L`) in Text mode
-  - [ ] Unresolved placeholder warning in **Unmask** when an AI reply contains unknown or typoed `[PLACEHOLDER]` tokens
+  - [x] Find (`⌘F`) and Jump to Line (`⌘L`) in Text mode
+  - [x] Unresolved placeholder warning in **Unmask** when an AI reply contains unknown or typoed `[PLACEHOLDER]` tokens
 - **Image Mode UX**
-  - [ ] Quick **Auto Name** toggle pill in Image mode
-  - [ ] `Delete` / `Backspace` shortcut to remove selected mask boxes and `Space`+drag to pan
+  - [x] Quick **Auto Name** toggle pill in Image mode
+  - [x] `Delete` / `Backspace` shortcut to remove selected mask boxes and `Space`+drag to pan
 - **CI & Distribution**
-  - [ ] GitHub Actions workflow to run `swift test` on PRs and tags
-  - [ ] Homebrew Cask (`brew install --cask ghostpaste`)
+  - [x] GitHub Actions workflow to run `swift test` on PRs and tags
+  - [x] Homebrew Cask (`brew install --cask ghostpaste`)
 
 ## Build & Test
 
