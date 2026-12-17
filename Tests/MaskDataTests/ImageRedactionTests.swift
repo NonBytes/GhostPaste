@@ -272,9 +272,81 @@ import UniformTypeIdentifiers
     #expect(second.detected(custom: "", rules: []).isEmpty)
 
     let boxes = [first, second].detectedBoxes(custom: "", rules: [])
-    #expect(boxes.count == 1)
-    #expect(boxes.first?.originalText == firstHalf + secondHalf)
-    #expect(boxes.first!.rect.height > firstBounds.height * 1.5)
+    #expect(boxes.count == 2)
+    #expect(boxes.allSatisfy { $0.originalText == firstHalf + secondHalf })
+    #expect(RedactionBox.placeholderLabels(for: boxes) == ["[SECRET_1]", "[SECRET_1]"])
+}
+
+@Test func wrappedSecretInMiddleOfLinesLeavesSurroundingNormalTextUnmasked() {
+    let line1 = "normal data PASSWORD=EC7A1F8E20E0409B"
+    let line2 = "028BC4D003F9AAF9834C53186 normal data"
+    let line3 = "end normal data"
+    let ns1 = line1 as NSString
+    let ns2 = line2 as NSString
+    let ns3 = line3 as NSString
+
+    let l1 = OCRLine(text: line1, bounds: CGRect(x: 0.05, y: 0.65, width: 0.9, height: 0.05), words: [
+        OCRWord(range: ns1.range(of: "normal"), bounds: CGRect(x: 0.05, y: 0.65, width: 0.15, height: 0.05)),
+        OCRWord(range: ns1.range(of: "data"), bounds: CGRect(x: 0.22, y: 0.65, width: 0.10, height: 0.05)),
+        OCRWord(range: ns1.range(of: "PASSWORD=EC7A1F8E20E0409B"), bounds: CGRect(x: 0.50, y: 0.65, width: 0.45, height: 0.05))
+    ])
+    let l2 = OCRLine(text: line2, bounds: CGRect(x: 0.05, y: 0.59, width: 0.9, height: 0.05), words: [
+        OCRWord(range: ns2.range(of: "028BC4D003F9AAF9834C53186"), bounds: CGRect(x: 0.05, y: 0.59, width: 0.40, height: 0.05)),
+        OCRWord(range: ns2.range(of: "normal"), bounds: CGRect(x: 0.55, y: 0.59, width: 0.15, height: 0.05)),
+        OCRWord(range: ns2.range(of: "data"), bounds: CGRect(x: 0.72, y: 0.59, width: 0.10, height: 0.05))
+    ])
+    let l3 = OCRLine(text: line3, bounds: CGRect(x: 0.05, y: 0.53, width: 0.4, height: 0.05), words: [
+        OCRWord(range: ns3.range(of: "end"), bounds: CGRect(x: 0.05, y: 0.53, width: 0.08, height: 0.05)),
+        OCRWord(range: ns3.range(of: "normal"), bounds: CGRect(x: 0.15, y: 0.53, width: 0.15, height: 0.05)),
+        OCRWord(range: ns3.range(of: "data"), bounds: CGRect(x: 0.32, y: 0.53, width: 0.10, height: 0.05))
+    ])
+
+    let boxes = [l1, l2, l3].detectedBoxes(custom: "", rules: []).sorted { $0.rect.minY < $1.rect.minY }
+    #expect(boxes.count == 2)
+    #expect(boxes.allSatisfy { $0.originalText == "PASSWORD=EC7A1F8E20E0409B028BC4D003F9AAF9834C53186" })
+    #expect(RedactionBox.placeholderLabels(for: boxes) == ["[SECRET_1]", "[SECRET_1]"])
+    // Line 1 box stays on the right half; line 2 box stays on the left half.
+    #expect(boxes[0].rect.minX > 0.45)
+    #expect(boxes[1].rect.maxX < 0.50)
+}
+
+@Test func spaceSeparatedSecretAcrossTwoLinesIsMaskedPerLine() {
+    let line1 = "Header Bearer"
+    let line2 = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abc footer"
+    let ns1 = line1 as NSString
+    let ns2 = line2 as NSString
+
+    let l1 = OCRLine(text: line1, bounds: CGRect(x: 0.05, y: 0.65, width: 0.9, height: 0.05), words: [
+        OCRWord(range: ns1.range(of: "Header"), bounds: CGRect(x: 0.05, y: 0.65, width: 0.15, height: 0.05)),
+        OCRWord(range: ns1.range(of: "Bearer"), bounds: CGRect(x: 0.70, y: 0.65, width: 0.25, height: 0.05))
+    ])
+    let l2 = OCRLine(text: line2, bounds: CGRect(x: 0.05, y: 0.59, width: 0.9, height: 0.05), words: [
+        OCRWord(range: ns2.range(of: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abc"), bounds: CGRect(x: 0.05, y: 0.59, width: 0.55, height: 0.05)),
+        OCRWord(range: ns2.range(of: "footer"), bounds: CGRect(x: 0.75, y: 0.59, width: 0.15, height: 0.05))
+    ])
+
+    let boxes = [l1, l2].detectedBoxes(custom: "", rules: []).sorted { $0.rect.minY < $1.rect.minY }
+    #expect(boxes.count == 2)
+    #expect(boxes.allSatisfy { $0.originalText == "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abc" })
+    #expect(boxes[0].rect.minX > 0.65)
+    #expect(boxes[1].rect.maxX < 0.65)
+}
+
+@Test func secretWrappedAcrossThreeLinesProducesThreeLinkedBoxes() {
+    let p1 = "TOKEN=AAAA1111"
+    let p2 = "BBBB2222"
+    let p3 = "CCCC3333"
+    let l1 = OCRLine(text: p1, bounds: CGRect(x: 0.05, y: 0.70, width: 0.9, height: 0.05),
+        words: [OCRWord(range: NSRange(location: 0, length: p1.utf16.count), bounds: CGRect(x: 0.50, y: 0.70, width: 0.45, height: 0.05))])
+    let l2 = OCRLine(text: p2, bounds: CGRect(x: 0.05, y: 0.64, width: 0.9, height: 0.05),
+        words: [OCRWord(range: NSRange(location: 0, length: p2.utf16.count), bounds: CGRect(x: 0.05, y: 0.64, width: 0.90, height: 0.05))])
+    let l3 = OCRLine(text: p3, bounds: CGRect(x: 0.05, y: 0.58, width: 0.5, height: 0.05),
+        words: [OCRWord(range: NSRange(location: 0, length: p3.utf16.count), bounds: CGRect(x: 0.05, y: 0.58, width: 0.45, height: 0.05))])
+
+    let boxes = [l1, l2, l3].detectedBoxes(custom: "", rules: [])
+    #expect(boxes.count == 3)
+    #expect(boxes.allSatisfy { $0.originalText == p1 + p2 + p3 })
+    #expect(RedactionBox.placeholderLabels(for: boxes) == ["[SECRET_1]", "[SECRET_1]", "[SECRET_1]"])
 }
 
 @Test func unrelatedDistantLinesAreNotJoined() {
@@ -297,6 +369,7 @@ import UniformTypeIdentifiers
     #expect(RedactionBox.placeholderLabels(for: boxes) == [
         "[EMAIL_1]", "[PHONE_1]", "[EMAIL_1]", "[EMAIL_2]", "[Manual_1]", "[Manual_2]"
     ])
+    #expect(RedactionBox.colorIndices(for: boxes) == [0, 1, 0, 2, 3, 4])
 }
 
 @Test func prepareForOCRUpscalesSmallImagesOnly() throws {

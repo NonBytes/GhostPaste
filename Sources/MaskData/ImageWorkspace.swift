@@ -719,10 +719,12 @@ struct ImageWorkspace: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 let labels = RedactionBox.placeholderLabels(for: session.boxes)
+                let colorIndices = RedactionBox.colorIndices(for: session.boxes)
+                let groups = areaGroups(for: session.boxes, labels: labels, colorIndices: colorIndices)
                 ScrollView {
                     LazyVStack(spacing: 20) {
-                        ForEach(Array(session.boxes.enumerated()), id: \.element.id) { index, box in
-                            areaCard(box, index, placeholderLabel: labels[index])
+                        ForEach(groups) { group in
+                            areaGroupCard(group)
                         }
                     }.padding(20)
                 }
@@ -753,50 +755,173 @@ struct ImageWorkspace: View {
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border.opacity(0.7)))
     }
 
-    private func areaCard(_ box: RedactionBox, _ index: Int, placeholderLabel: String) -> some View {
-        let color = MaskColors.color(at: index)
+    private struct AreaGroup: Identifiable {
+        let id: String
+        let label: String
+        let placeholderLabel: String
+        let originalText: String
+        let colorIndex: Int
+        var items: [(index: Int, box: RedactionBox)]
+    }
+
+    private func areaGroups(for boxes: [RedactionBox], labels: [String], colorIndices: [Int]) -> [AreaGroup] {
+        var groups: [AreaGroup] = []
+        var indexByKey: [String: Int] = [:]
+        for (index, box) in boxes.enumerated() {
+            let placeholder = labels[index]
+            let key = box.originalText.isEmpty ? box.id.uuidString : placeholder
+            if let existing = indexByKey[key] {
+                groups[existing].items.append((index, box))
+            } else {
+                indexByKey[key] = groups.count
+                groups.append(AreaGroup(
+                    id: key,
+                    label: box.label,
+                    placeholderLabel: placeholder,
+                    originalText: box.originalText,
+                    colorIndex: colorIndices[index],
+                    items: [(index, box)]
+                ))
+            }
+        }
+        return groups
+    }
+
+    private func removeBoxes(ids: Set<UUID>) {
+        if let selected, ids.contains(selected) { self.selected = nil }
+        session.boxes.removeAll { ids.contains($0.id) }
+    }
+
+    private func maskPill(_ title: String, active: Bool, color: Color, compact: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: active ? "eye.slash" : "eye")
+                .font(.caption.weight(.semibold)).foregroundStyle(color)
+                .padding(.horizontal, compact ? 8 : 9).padding(.vertical, compact ? 3 : 4)
+                .background(color.opacity(0.1), in: Capsule())
+                .contentShape(Capsule())
+        }.buttonStyle(.plain)
+    }
+
+    private func selectButton(for id: UUID, color: Color, label: String, pad: CGFloat) -> some View {
+        let isSelected = selected == id
+        return Button { selected = id } label: {
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.caption).foregroundStyle(color.opacity(isSelected ? 1 : 0.65))
+                .padding(pad)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isSelected ? "Selected" : label)
+        .accessibilityLabel(isSelected ? "Selected" : label)
+    }
+
+    private func deleteButton(font: Font, pad: CGFloat, label: String, action: @escaping () -> Void) -> some View {
+        Button(role: .destructive, action: action) {
+            Image(systemName: "trash")
+                .font(font).foregroundStyle(.red.opacity(0.85))
+                .padding(pad)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private func areaSubCard(_ box: RedactionBox, subIndex: Int, color: Color) -> some View {
+        let isSelected = selected == box.id
+        return HStack(spacing: 8) {
+            Text("Area \(subIndex + 1)")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(color)
+            Spacer()
+            maskPill(box.enabled ? "Mask" : "Unmasked", active: box.enabled, color: color, compact: true) {
+                guard let i = session.boxes.firstIndex(where: { $0.id == box.id }) else { return }
+                session.boxes[i].enabled.toggle()
+            }
+            selectButton(for: box.id, color: color, label: "Select Area \(subIndex + 1)", pad: 3)
+            deleteButton(font: .caption2, pad: 3, label: "Remove Area \(subIndex + 1)") {
+                removeBoxes(ids: [box.id])
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(color.opacity(isSelected ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(color.opacity(isSelected ? 0.55 : 0.18)))
+        .contentShape(RoundedRectangle(cornerRadius: 7))
+        .onTapGesture { selected = box.id }
+    }
+
+    private func areaGroupCard(_ group: AreaGroup) -> some View {
+        let first = group.items[0]
+        let color = MaskColors.color(at: group.colorIndex)
+        let allEnabled = group.items.allSatisfy { $0.box.enabled }
+        let anyEnabled = group.items.contains { $0.box.enabled }
+        let isSingle = group.items.count == 1
+        let groupIDs = Set(group.items.map { $0.box.id })
+        let singleSelected = isSingle && selected == first.box.id
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(box.label.uppercased()).font(.system(size: 10, weight: .bold))
+                Text(group.label.uppercased()).font(.system(size: 10, weight: .bold))
                     .foregroundStyle(color).padding(.horizontal, 8).padding(.vertical, 4)
                     .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
                 Spacer()
-                Text("1 area").font(.caption).foregroundStyle(.secondary)
+                Text("\(group.items.count) \(isSingle ? "area" : "areas")")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            HStack {
-                Button {
-                    guard let i = session.boxes.firstIndex(where: { $0.id == box.id }) else { return }
-                    session.boxes[i].enabled.toggle()
-                } label: {
-                    Label(box.enabled ? "Mask" : "Unmasked", systemImage: box.enabled ? "eye.slash" : "eye")
-                }.buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(color)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(color.opacity(0.1), in: Capsule())
+            HStack(spacing: 10) {
+                let title = allEnabled ? "Mask" : (anyEnabled ? "Partial" : "Unmasked")
+                maskPill(title, active: anyEnabled, color: color) {
+                    if isSingle {
+                        guard let i = session.boxes.firstIndex(where: { $0.id == first.box.id }) else { return }
+                        session.boxes[i].enabled.toggle()
+                    } else {
+                        let target = !allEnabled
+                        session.beginCoalescedEdit()
+                        for i in session.boxes.indices where groupIDs.contains(session.boxes[i].id) {
+                            session.boxes[i].enabled = target
+                        }
+                        session.endCoalescedEdit()
+                    }
+                }
                 Spacer()
-                Button(selected == box.id ? "Selected" : "Select") { selected = box.id }
-                    .buttonStyle(.plain).font(.caption).foregroundStyle(color)
+                if isSingle {
+                    selectButton(for: first.box.id, color: color, label: "Select area", pad: 4)
+                }
+                deleteButton(font: .caption, pad: 4, label: isSingle ? "Remove area" : "Remove all areas in group") {
+                    removeBoxes(ids: groupIDs)
+                }
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text(box.originalText.isEmpty ? "Manual area" : "Original text")
+                Text(group.originalText.isEmpty ? "Manual area" : "Original text")
                     .font(.caption).foregroundStyle(.secondary)
-                Text(box.originalText.isEmpty ? "User-drawn redaction" : box.originalText)
+                Text(group.originalText.isEmpty ? "User-drawn redaction" : group.originalText)
                     .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                     .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
-                Image(systemName: box.enabled ? "arrow.turn.down.right" : "eye")
-                Text(box.enabled ? (session.maskStyle == .placeholder ? placeholderLabel : session.maskStyle.rawValue) : "Keep original")
+                Image(systemName: anyEnabled ? "arrow.turn.down.right" : "eye")
+                Text(anyEnabled ? (session.maskStyle == .placeholder ? group.placeholderLabel : session.maskStyle.rawValue) : "Keep original")
                     .font(.system(.callout, design: .monospaced).weight(.semibold))
-            }.foregroundStyle(box.enabled ? color : .secondary)
+            }.foregroundStyle(anyEnabled ? color : .secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                .background(color.opacity(box.enabled ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 7))
-            if box.label == "Manual" {
-                Button("Remove area", role: .destructive) { session.boxes.removeAll { $0.id == box.id } }
-                    .buttonStyle(.plain).font(.caption)
+                .background(color.opacity(anyEnabled ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 7))
+            if !isSingle {
+                VStack(spacing: 6) {
+                    ForEach(Array(group.items.enumerated()), id: \.element.box.id) { subIndex, item in
+                        areaSubCard(item.box, subIndex: subIndex, color: color)
+                    }
+                }
             }
         }.padding(14).background(.white, in: RoundedRectangle(cornerRadius: 11))
-            .overlay(RoundedRectangle(cornerRadius: 11).stroke(color.opacity(box.enabled ? 0.35 : 0.15)))
+            .overlay(RoundedRectangle(cornerRadius: 11).stroke(color.opacity(singleSelected ? 0.75 : (anyEnabled ? 0.35 : 0.15)), lineWidth: singleSelected ? 1.5 : 1))
             .shadow(color: .black.opacity(0.035), radius: 3, y: 2)
+            .contentShape(RoundedRectangle(cornerRadius: 11))
+            .onTapGesture {
+                if isSingle {
+                    selected = first.box.id
+                } else if !groupIDs.contains(where: { $0 == selected }) {
+                    selected = first.box.id
+                }
+            }
     }
 
     private func preview(_ image: CGImage) -> CGImage {
@@ -832,8 +957,9 @@ struct ImageWorkspace: View {
                 Image(decorative: preview(image), scale: 1).resizable().frame(width: w, height: h).background(.white)
                 if !session.original {
                     let labels = RedactionBox.placeholderLabels(for: session.boxes)
+                    let colorIndices = RedactionBox.colorIndices(for: session.boxes)
                     ForEach(session.boxes.filter { $0.enabled }) { box in
-                        boxOverlay(box, w: w, h: h, labels: labels)
+                        boxOverlay(box, w: w, h: h, labels: labels, colorIndices: colorIndices)
                     }
                     if let draft {
                         Rectangle().stroke(Theme.blue, lineWidth: 2).frame(width: draft.width, height: draft.height)
@@ -863,7 +989,7 @@ struct ImageWorkspace: View {
     }
 
     // Click a mask on the canvas to select it, then drag its body to move it or a corner handle to resize it.
-    private func boxOverlay(_ box: RedactionBox, w: CGFloat, h: CGFloat, labels: [String]) -> some View {
+    private func boxOverlay(_ box: RedactionBox, w: CGFloat, h: CGFloat, labels: [String], colorIndices: [Int]) -> some View {
         let isSelected = selected == box.id
         // Placeholder/solid are flat fills we can draw ourselves, so they always track box.rect
         // exactly instead of waiting on the debounced bitmap preview (which still renders, for
@@ -875,7 +1001,7 @@ struct ImageWorkspace: View {
             .onTapGesture { selected = box.id }
         return ZStack {
             if drawsOwnFill, let index = session.boxes.firstIndex(where: { $0.id == box.id }) {
-                liveMaskFill(index: index, label: labels[index])
+                liveMaskFill(colorIndex: colorIndices[index], label: labels[index])
             }
             if isSelected {
                 outline.highPriorityGesture(moveGesture(box, w: w, h: h))
@@ -892,9 +1018,9 @@ struct ImageWorkspace: View {
     }
 
     // Mirrors ImageRedaction.render's placeholder/solid look for this one box.
-    private func liveMaskFill(index: Int, label: String) -> some View {
+    private func liveMaskFill(colorIndex: Int, label: String) -> some View {
         ZStack {
-            session.maskStyle == .placeholder ? MaskColors.color(at: index) : Color.black
+            session.maskStyle == .placeholder ? MaskColors.color(at: colorIndex) : Color.black
             if session.maskStyle == .placeholder {
                 Text(label)
                     .font(.system(size: 13, weight: .bold, design: .monospaced))

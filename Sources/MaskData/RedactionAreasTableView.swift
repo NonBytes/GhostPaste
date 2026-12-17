@@ -30,6 +30,7 @@ struct RedactionAreasTableView: View {
     var body: some View {
         let rowIndices = indices
         let labels = RedactionBox.placeholderLabels(for: session.boxes)
+        let colorIndices = RedactionBox.colorIndices(for: session.boxes)
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -45,8 +46,9 @@ struct RedactionAreasTableView: View {
             SearchField(prompt: "Filter redaction areas", text: $search)
             Table(filteredBoxes, selection: $selection) {
                 TableColumn("Type") { area in
+                    let colorIndex = rowIndices[area.id].map { colorIndices[$0] } ?? 0
                     Text(area.label.uppercased()).font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(MaskColors.color(at: rowIndices[area.id] ?? 0))
+                        .foregroundStyle(MaskColors.color(at: colorIndex))
                 }.width(min: 90, ideal: 100)
                 TableColumn("Original text") { area in
                     Text(area.originalText.isEmpty ? "Manual area" : area.originalText)

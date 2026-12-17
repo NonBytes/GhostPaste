@@ -36,18 +36,33 @@ struct RedactionBox: Identifiable, Equatable {
         return Self(label: result.counts.keys.sorted().joined(separator: " · "), rect: rect, originalText: line)
     }
 
+    private var groupKey: String? {
+        guard !originalText.isEmpty else { return nil }
+        return "\(label.replacingOccurrences(of: " · ", with: "_"))\u{0}\(originalText)"
+    }
+
     static func placeholderLabels(for boxes: [RedactionBox]) -> [String] {
         var counts: [String: Int] = [:]
         var seen: [String: String] = [:]
         return boxes.map { box in
+            if let key = box.groupKey, let existing = seen[key] { return existing }
             let kind = box.label.replacingOccurrences(of: " · ", with: "_")
-            if !box.originalText.isEmpty, let existing = seen["\(kind):\(box.originalText)"] {
-                return existing
-            }
             counts[kind, default: 0] += 1
             let label = "[\(kind)_\(counts[kind]!)]"
-            if !box.originalText.isEmpty { seen["\(kind):\(box.originalText)"] = label }
+            if let key = box.groupKey { seen[key] = label }
             return label
+        }
+    }
+
+    static func colorIndices(for boxes: [RedactionBox]) -> [Int] {
+        var nextIndex = 0
+        var seen: [String: Int] = [:]
+        return boxes.map { box in
+            if let key = box.groupKey, let existing = seen[key] { return existing }
+            let assigned = nextIndex
+            nextIndex += 1
+            if let key = box.groupKey { seen[key] = assigned }
+            return assigned
         }
     }
 }
@@ -63,69 +78,22 @@ struct OCRLine: Sendable {
     var words: [OCRWord] = []
 
     func detected(custom: String, rules: [RegexRule], detectNames: Bool = false) -> [RedactionBox] {
-        let result = Masker.mask(text, custom: custom, regexRules: rules, detectNames: detectNames)
-        guard !result.replacements.isEmpty else { return [] }
-        func fallback() -> [RedactionBox] {
-            RedactionBox.detected(text, bounds: bounds, custom: custom, rules: rules, detectNames: detectNames).map { [$0] } ?? []
-        }
-        guard !words.isEmpty else { return fallback() }
-        let replacements = Dictionary(uniqueKeysWithValues: result.replacements.map { ($0.id, $0) })
-        var cursor = 0
-        var reconstructed = ""
-        var boxes: [RedactionBox] = []
-        for segment in result.segments {
-            guard let id = segment.replacementID, let replacement = replacements[id] else {
-                cursor += segment.text.utf16.count
-                reconstructed += segment.text
-                continue
-            }
-            let value = replacement.original
-            let range = NSRange(location: cursor, length: value.utf16.count)
-            guard let swiftRange = Range(range, in: text), String(text[swiftRange]) == value else { return fallback() }
-            let covered = words.filter { NSIntersectionRange($0.range, range).length > 0 }
-            // Every non-whitespace character must have geometry. Never estimate by
-            // proportional character widths: fonts and Thai combining marks vary.
-            var coverage = IndexSet()
-            var rect = CGRect.null
-            for word in covered {
-                guard let b = word.bounds, b.minX.isFinite, b.minY.isFinite,
-                      b.width.isFinite, b.height.isFinite, b.width > 0, b.height > 0,
-                      b.minX >= 0, b.minY >= 0, b.maxX <= 1, b.maxY <= 1 else { return fallback() }
-                let intersection = NSIntersectionRange(word.range, range)
-                coverage.insert(integersIn: intersection.location..<NSMaxRange(intersection))
-                rect = rect.union(b)
-            }
-            for index in text[swiftRange].indices where !text[index].isWhitespace {
-                let next = text.index(after: index)
-                let characterRange = NSRange(index..<next, in: text)
-                guard coverage.contains(integersIn: characterRange.location..<NSMaxRange(characterRange)) else { return fallback() }
-            }
-            guard !rect.isNull else { return fallback() }
-            let normalized = RedactionBox.paddedNormalizedRect(rect, dx: rect.height * 0.06, dy: rect.height * 0.08)
-            boxes.append(RedactionBox(label: replacement.kind, rect: normalized, originalText: value))
-            cursor += value.utf16.count
-            reconstructed += value
-        }
-        guard reconstructed == text, !boxes.isEmpty else { return fallback() }
-        return boxes
+        [self].detectedJoined(separator: "", custom: custom, rules: rules, detectNames: detectNames)
     }
 
-    // A value that visually wraps onto the next line in the source screenshot (e.g. a long
-    // token with no spaces) is split across two separate Vision observations with no separator
-    // between them, and matching each OCRLine alone only ever sees one half. Joining adjacent
-    // lines into one, concatenated with no separator, lets detected() see the whole value.
-    // Only offered for lines close enough in height and position to plausibly be a wrap of one
-    // line, not two unrelated ones; `applyOCR` tries this in addition to (never instead of) each
-    // line alone, since the fields that aren't actually a wrap just yield no extra match.
-    static func joined(_ first: OCRLine, _ second: OCRLine) -> OCRLine? {
-        guard first.bounds.height > 0, second.bounds.height > 0 else { return nil }
+    static func areAdjacent(_ first: OCRLine, _ second: OCRLine) -> Bool {
+        guard first.bounds.height > 0, second.bounds.height > 0 else { return false }
         let heightRatio = second.bounds.height / first.bounds.height
-        guard heightRatio > 0.5, heightRatio < 2 else { return nil }
+        guard heightRatio > 0.5, heightRatio < 2 else { return false }
         // Vision's bounding boxes have their origin at the bottom left: a line above another has
         // the larger minY. A gap of roughly one line's height or less keeps this to lines that
         // are actually adjacent, not two paragraphs apart.
         let gap = first.bounds.minY - second.bounds.maxY
-        guard gap >= -0.3 * first.bounds.height, gap <= 1.5 * first.bounds.height else { return nil }
+        return gap >= -0.3 * first.bounds.height && gap <= 1.5 * first.bounds.height
+    }
+
+    static func joined(_ first: OCRLine, _ second: OCRLine) -> OCRLine? {
+        guard areAdjacent(first, second) else { return nil }
         let offset = first.text.utf16.count
         let shiftedWords = second.words.map {
             OCRWord(range: NSRange(location: $0.range.location + offset, length: $0.range.length), bounds: $0.bounds)
@@ -135,19 +103,123 @@ struct OCRLine: Sendable {
 }
 
 extension Array where Element == OCRLine {
-    // Every redaction box detected across these OCR lines: each line alone, plus each adjacent
-    // pair joined (see OCRLine.joined) to also catch a value that visually wraps across two
-    // lines. Two different adjacent pairs can each rediscover the same (or a smaller, already-
-    // covered) match, so this keeps only the largest box at each spot: a wrapped value ends up
-    // masked once, in full, rather than stacked under a leftover partial box.
+    /// Detects redaction boxes across all lines, including secrets that wrap across adjacent
+    /// lines (both mid-token wraps without spaces and multi-word wraps with spaces). Each
+    /// matched line segment receives its own `RedactionBox` so surrounding normal text on the
+    /// same lines is not covered, while sharing `originalText` and `label` so placeholders match.
     func detectedBoxes(custom: String, rules: [RegexRule], detectNames: Bool = false) -> [RedactionBox] {
-        let direct = flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
-        let joinedBoxes = zip(self, dropFirst())
-            .compactMap { OCRLine.joined($0, $1) }
-            .flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
-        guard !joinedBoxes.isEmpty else { return direct }
+        var candidates: [RedactionBox] = []
+        for block in adjacentBlocks() {
+            for line in block {
+                candidates.append(contentsOf: line.detected(custom: custom, rules: rules, detectNames: detectNames))
+            }
+            if block.count > 1 {
+                candidates.append(contentsOf: block.detectedJoined(separator: "", custom: custom, rules: rules, detectNames: detectNames))
+                candidates.append(contentsOf: block.detectedJoined(separator: " ", custom: custom, rules: rules, detectNames: detectNames))
+            }
+        }
+        return Self.deduplicated(candidates)
+    }
+
+    private func adjacentBlocks() -> [[OCRLine]] {
+        var blocks: [[OCRLine]] = []
+        for line in self {
+            if var current = blocks.last, let previous = current.last, OCRLine.areAdjacent(previous, line) {
+                current.append(line)
+                blocks[blocks.count - 1] = current
+            } else {
+                blocks.append([line])
+            }
+        }
+        return blocks
+    }
+
+    fileprivate func detectedJoined(separator: String, custom: String, rules: [RegexRule], detectNames: Bool) -> [RedactionBox] {
+        guard !isEmpty else { return [] }
+        var combinedText = ""
+        var shiftedWords: [(lineIndex: Int, word: OCRWord)] = []
+        for (lineIndex, line) in enumerated() {
+            if lineIndex > 0 { combinedText += separator }
+            let offset = combinedText.utf16.count
+            combinedText += line.text
+            for word in line.words {
+                shiftedWords.append((lineIndex, OCRWord(range: NSRange(location: word.range.location + offset, length: word.range.length), bounds: word.bounds)))
+            }
+        }
+
+        let result = Masker.mask(combinedText, custom: custom, regexRules: rules, detectNames: detectNames)
+        guard !result.replacements.isEmpty else { return [] }
+
+        func lineFallbackBoxes() -> [RedactionBox] {
+            if count == 1 {
+                return RedactionBox.detected(combinedText, bounds: self[0].bounds, custom: custom, rules: rules, detectNames: detectNames).map { [$0] } ?? []
+            }
+            return []
+        }
+
+        guard !shiftedWords.isEmpty else { return lineFallbackBoxes() }
+        let replacements = Dictionary(uniqueKeysWithValues: result.replacements.map { ($0.id, $0) })
+        var cursor = 0
+        var reconstructed = ""
+        var boxes: [RedactionBox] = []
+
+        for segment in result.segments {
+            guard let id = segment.replacementID, let replacement = replacements[id] else {
+                cursor += segment.text.utf16.count
+                reconstructed += segment.text
+                continue
+            }
+            let value = replacement.original
+            let range = NSRange(location: cursor, length: value.utf16.count)
+            guard let swiftRange = Range(range, in: combinedText), String(combinedText[swiftRange]) == value else {
+                return lineFallbackBoxes()
+            }
+            let covered = shiftedWords.filter { NSIntersectionRange($0.word.range, range).length > 0 }
+            // Every non-whitespace character must have geometry. Never estimate by
+            // proportional character widths: fonts and Thai combining marks vary.
+            var coverage = IndexSet()
+            var rectsByLine: [Int: CGRect] = [:]
+            for item in covered {
+                guard let b = item.word.bounds, b.minX.isFinite, b.minY.isFinite,
+                      b.width.isFinite, b.height.isFinite, b.width > 0, b.height > 0,
+                      b.minX >= 0, b.minY >= 0, b.maxX <= 1, b.maxY <= 1 else {
+                    return lineFallbackBoxes()
+                }
+                let intersection = NSIntersectionRange(item.word.range, range)
+                coverage.insert(integersIn: intersection.location..<NSMaxRange(intersection))
+                rectsByLine[item.lineIndex] = (rectsByLine[item.lineIndex] ?? .null).union(b)
+            }
+            for index in combinedText[swiftRange].indices where !combinedText[index].isWhitespace {
+                let next = combinedText.index(after: index)
+                let characterRange = NSRange(index..<next, in: combinedText)
+                guard coverage.contains(integersIn: characterRange.location..<NSMaxRange(characterRange)) else {
+                    return lineFallbackBoxes()
+                }
+            }
+            guard !rectsByLine.isEmpty else { return lineFallbackBoxes() }
+            for lineIndex in rectsByLine.keys.sorted() {
+                let rect = rectsByLine[lineIndex]!
+                guard !rect.isNull else { continue }
+                let normalized = RedactionBox.paddedNormalizedRect(rect, dx: rect.height * 0.06, dy: rect.height * 0.08)
+                boxes.append(RedactionBox(label: replacement.kind, rect: normalized, originalText: value))
+            }
+            cursor += value.utf16.count
+            reconstructed += value
+        }
+        guard reconstructed == combinedText, !boxes.isEmpty else { return lineFallbackBoxes() }
+        return boxes
+    }
+
+    private static func deduplicated(_ boxes: [RedactionBox]) -> [RedactionBox] {
+        guard boxes.count > 1 else { return boxes }
+        let sorted = boxes.sorted {
+            let area0 = $0.rect.width * $0.rect.height
+            let area1 = $1.rect.width * $1.rect.height
+            if abs(area0 - area1) > 1e-6 { return area0 > area1 }
+            return $0.originalText.count > $1.originalText.count
+        }
         var kept: [RedactionBox] = []
-        for box in (direct + joinedBoxes).sorted(by: { $0.rect.width * $0.rect.height > $1.rect.width * $1.rect.height }) {
+        for box in sorted {
             let shrunk = box.rect.insetBy(dx: box.rect.width * 0.01, dy: box.rect.height * 0.01)
             guard !kept.contains(where: { $0.rect.contains(shrunk) }) else { continue }
             kept.append(box)
@@ -303,8 +375,9 @@ enum ImageRedaction {
             return ctx.makeImage()
         }
 
+        let colorIndices = RedactionBox.colorIndices(for: boxes)
         for (index, box) in boxes.enumerated() where box.enabled {
-            ctx.setFillColor(style == .placeholder ? MaskColors.cgColor(at: index) : blackColor)
+            ctx.setFillColor(style == .placeholder ? MaskColors.cgColor(at: colorIndices[index]) : blackColor)
             ctx.fill(pixelRegion(for: box.rect, in: frame))
         }
         if style == .placeholder {
