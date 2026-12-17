@@ -218,3 +218,50 @@ import Testing
     #expect(legacyDecoded.name == "Legacy")
     #expect(legacyDecoded.customPlaceholders.isEmpty)
 }
+
+@Test func smartPlaceholderNamingUsesCompoundKeysAndKeepsGenericSecret() {
+    let input = "DB_NAME=prod_db API_KEY=sk_live_1234567890abcdef token=abcdef1234567890"
+    let result = Masker.mask(input, custom: "", regexRules: RegexRule.presets, smartNaming: true)
+    #expect(result.text == "[DB_NAME_1] [API_KEY_1] [SECRET_1]")
+}
+
+@Test func unmaskReplySegmentsMarkRestoredSpans() {
+    let mappings = [UnmaskMapping(placeholder: "[DB_PASS]", original: "hunter2", source: "Text")]
+    let res = Masker.unmaskReply("Use [DB_PASS] to connect", using: mappings)
+    #expect(res.text == "Use hunter2 to connect")
+    #expect(res.segments == [
+        UnmaskTextSegment(text: "Use ", placeholder: nil),
+        UnmaskTextSegment(text: "hunter2", placeholder: "[DB_PASS]"),
+        UnmaskTextSegment(text: " to connect", placeholder: nil)
+    ])
+}
+
+@Test func encryptedProjectRoundTripAndMultiImagePersistence() throws {
+    let img1 = SavedProjectImage(name: "Screen 1", pngData: Data([1, 2, 3, 4]), boxes: [])
+    let img2 = SavedProjectImage(name: "Screen 2", pngData: Data([5, 6, 7, 8]), boxes: [])
+    let project = GhostPasteProject(
+        name: "Secret Proj",
+        textSource: "hello",
+        images: [img1, img2],
+        selectedImageIndex: 1
+    )
+    let encrypted = try ProjectStore.exportData(project, password: "my-strong-password")
+    #expect(ProjectStore.isEncrypted(encrypted))
+
+    #expect(throws: ProjectStoreError.passwordRequired) {
+        _ = try ProjectStore.importProject(from: encrypted, password: nil)
+    }
+    #expect(throws: ProjectStoreError.invalidPassword) {
+        _ = try ProjectStore.importProject(from: encrypted, password: "wrong-password")
+    }
+    let decrypted = try ProjectStore.importProject(from: encrypted, password: "my-strong-password")
+    #expect(decrypted.name == "Secret Proj")
+    #expect(decrypted.images.count == 2)
+    #expect(decrypted.selectedImageIndex == 1)
+}
+
+@Test func quickUnmaskHotkeyDefaultsAndModifiers() {
+    #expect(QuickUnmaskHotkey.ctrlOptionU.title == "⌃⌥U")
+    #expect(QuickUnmaskHotkey.off.modifiers == 0)
+    #expect(QuickUnmaskHotkey.ctrlOptionU.keyCode != QuickMaskHotkey.ctrlOptionM.keyCode)
+}

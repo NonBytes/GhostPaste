@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import UniformTypeIdentifiers
 
 enum Theme {
     static let sidebarWidth: CGFloat = 340
@@ -108,6 +109,17 @@ final class AppPreferences {
             applyQuickMaskHotkey()
         }
     }
+    var quickUnmaskHotkey: QuickUnmaskHotkey {
+        didSet {
+            UserDefaults.standard.set(quickUnmaskHotkey.rawValue, forKey: "quickUnmaskHotkey")
+            applyQuickUnmaskHotkey()
+        }
+    }
+    var smartPlaceholderNaming: Bool {
+        didSet {
+            UserDefaults.standard.set(smartPlaceholderNaming, forKey: "smartPlaceholderNaming")
+        }
+    }
     var launchAtLogin: Bool {
         didSet {
             UserDefaults.standard.set(launchAtLogin, forKey: "launchAtLogin")
@@ -152,6 +164,9 @@ final class AppPreferences {
         self.saveRulesLocally = save
         let savedHotkey = UserDefaults.standard.string(forKey: "quickMaskHotkey").flatMap(QuickMaskHotkey.init(rawValue:))
         self.quickMaskHotkey = savedHotkey ?? .ctrlOptionM
+        let savedUnmaskHotkey = UserDefaults.standard.string(forKey: "quickUnmaskHotkey").flatMap(QuickUnmaskHotkey.init(rawValue:))
+        self.quickUnmaskHotkey = savedUnmaskHotkey ?? .ctrlOptionU
+        self.smartPlaceholderNaming = UserDefaults.standard.object(forKey: "smartPlaceholderNaming") as? Bool ?? true
         self.launchAtLogin = UserDefaults.standard.bool(forKey: "launchAtLogin")
         self.hideDockIcon = UserDefaults.standard.bool(forKey: "hideDockIcon")
         self.showQuickMaskHUD = UserDefaults.standard.object(forKey: "showQuickMaskHUD") as? Bool ?? true
@@ -179,6 +194,12 @@ final class AppPreferences {
     func applyQuickMaskHotkey() {
         GlobalHotKeyManager.shared.register(quickMaskHotkey) { [weak self] in
             self?.maskClipboard(showHUD: true)
+        }
+    }
+
+    func applyQuickUnmaskHotkey() {
+        GlobalHotKeyManager.shared.registerUnmask(quickUnmaskHotkey) { [weak self] in
+            self?.unmaskClipboardReply()
         }
     }
 
@@ -608,6 +629,7 @@ struct AppRootView: View {
         .task {
             prefs.applyDockPolicy()
             prefs.applyQuickMaskHotkey()
+        prefs.applyQuickUnmaskHotkey()
             await OCRService.shared.prepare()
             withAnimation(.easeOut(duration: 0.25)) { ready = true }
             await updater.checkInBackground()
@@ -659,13 +681,14 @@ struct ContentView: View {
         .init(source: source, custom: prefs.custom, automatic: prefs.automatic,
               excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames,
               reservedPlaceholders: reservedPlaceholders(for: .image),
-              customPlaceholders: customPlaceholders)
+              customPlaceholders: customPlaceholders,
+              smartNaming: prefs.smartPlaceholderNaming)
     }
 
     @State private var mode: WorkspaceMode = .text
     @State private var session = ImageSession()
     @State private var autosaveTask: Task<Void, Never>?
-    @State private var cachedProjectPNG: (imageID: ObjectIdentifier, data: Data)?
+    @State private var cachedProjectPNGs: [ObjectIdentifier: Data] = [:]
     @State private var scrollSync = ScrollSyncCoordinator()
     @AppStorage("syncTextScroll") private var syncTextScroll = true
 
@@ -820,10 +843,32 @@ struct ContentView: View {
         _ = handleIncomingURLs(RedactLensAppDelegate.consumePendingURLs())
     }
 
-    @discardableResult
+    private static let textFileExtensions: Set<String> = [
+        "txt", "log", "json", "yaml", "yml", "env", "md", "markdown",
+        "csv", "tsv", "xml", "conf", "ini", "properties", "sql",
+        "sh", "zsh", "swift", "py", "js", "ts", "toml"
+    ]
+
+    private func isTextFileURL(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if Self.textFileExtensions.contains(ext) { return true }
+        if let type = UTType(filenameExtension: ext),
+           type.conforms(to: .plainText) || type.conforms(to: .sourceCode) {
+            return true
+        }
+        return false
+    }
+
     private func handleIncomingURLs(_ urls: [URL]) -> Bool {
         if let projectURL = urls.first(where: { $0.pathExtension == "ghostpaste" }) {
             openProjectFile(at: projectURL)
+            return true
+        }
+        if let textURL = urls.first(where: isTextFileURL),
+           let content = try? String(contentsOf: textURL, encoding: .utf8) {
+            source = content
+            editedOutput = nil
+            mode = .text
             return true
         }
         guard !urls.isEmpty else { return false }
@@ -895,8 +940,10 @@ struct ContentView: View {
                     HStack {
                         Text("Original text").font(.headline)
                         Spacer()
+                        Button("Open File", systemImage: "doc.text", action: openTextFile)
+                            .buttonStyle(ActionButtonStyle())
                         Button("Paste from clipboard", systemImage: "doc.on.clipboard", action: pasteFromClipboard)
-                        .buttonStyle(ActionButtonStyle())
+                            .buttonStyle(ActionButtonStyle())
                     }
                     editor($source)
                 }
@@ -996,6 +1043,9 @@ struct ContentView: View {
                     clipboardChange = nil
                 }
                 .buttonStyle(ActionButtonStyle())
+                Button("Export", systemImage: "square.and.arrow.up", action: exportMaskedTextFile)
+                    .buttonStyle(ActionButtonStyle())
+                    .disabled(source.isEmpty || !masking.isCurrent(maskInput))
                 Button(copied ? "Copied" : "Copy for AI", systemImage: copied ? "checkmark" : "doc.on.doc", action: copyTextForAI)
                 .buttonStyle(ActionButtonStyle(primary: true))
                 .keyboardShortcut("c")
@@ -1088,12 +1138,16 @@ struct ContentView: View {
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
         switch targetMode {
         case .image:
+            session.syncCurrentSlotFromSession()
+            let allBoxes = session.projectImages.isEmpty
+                ? session.boxes
+                : session.projectImages.flatMap(\.boxes)
             let labels = RedactionBox.placeholderLabels(
-                for: session.boxes,
+                for: allBoxes,
                 reservedPlaceholders: session.reservedPlaceholders,
                 customPlaceholders: customPlaceholders
             )
-            return zip(session.boxes, labels).compactMap { box, label -> UnmaskMapping? in
+            return zip(allBoxes, labels).compactMap { box, label -> UnmaskMapping? in
                 guard box.enabled, !box.originalText.isEmpty else { return nil }
                 return UnmaskMapping(placeholder: label, original: box.originalText, source: "Image")
             }
@@ -1171,6 +1225,7 @@ struct ContentView: View {
         projects.onOpenRecentProject = { recent in openProjectFile(at: recent.url) }
         projects.onRenameProject = renameCurrentProject
         projects.onDeleteProject = deleteCurrentProject
+        projects.onSetProjectPassword = configureProjectPassword
         projects.onAddClipboardToProject = addClipboardToProject
     }
 
@@ -1217,26 +1272,35 @@ struct ContentView: View {
         projects.activeProjectID = nil
         projects.activeProjectURL = nil
         projects.activeProjectName = "Untitled Project"
+        projects.activeProjectPassword = nil
+        projects.activeProjectIsEncrypted = false
         projects.isDirty = false
         restoringProject = false
     }
 
-    private func snapshotProject(id: UUID, name: String) -> GhostPasteProject {
-        let pngData: Data?
-        if let image = session.image {
-            let imageID = ObjectIdentifier(image)
-            if let cached = cachedProjectPNG, cached.imageID == imageID {
-                pngData = cached.data
-            } else if let encoded = ProjectStore.pngData(from: image) {
-                cachedProjectPNG = (imageID, encoded)
-                pngData = encoded
-            } else {
-                pngData = nil
-            }
-        } else {
-            cachedProjectPNG = nil
-            pngData = nil
+    private func cachedPNGData(for image: CGImage) -> Data? {
+        let imageID = ObjectIdentifier(image)
+        if let cached = cachedProjectPNGs[imageID] {
+            return cached
         }
+        guard let encoded = ProjectStore.pngData(from: image) else { return nil }
+        cachedProjectPNGs[imageID] = encoded
+        return encoded
+    }
+
+    private func snapshotProject(id: UUID, name: String) -> GhostPasteProject {
+        session.syncCurrentSlotFromSession()
+        let savedImages: [SavedProjectImage] = session.projectImages.compactMap { slot in
+            guard let data = cachedPNGData(for: slot.image) else { return nil }
+            return SavedProjectImage(
+                id: slot.id,
+                name: slot.name,
+                pngData: data,
+                boxes: slot.boxes.map(SavedRedactionBox.init),
+                maskStyleRaw: slot.maskStyle.rawValue
+            )
+        }
+        let activePNG = session.image.flatMap(cachedPNGData(for:))
         return GhostPasteProject(
             id: id,
             name: name,
@@ -1247,9 +1311,11 @@ struct ContentView: View {
             regexRules: prefs.regexRules,
             unmaskMappings: combinedWorkspaceMappings(),
             customPlaceholders: customPlaceholders,
-            imagePNGData: pngData,
+            imagePNGData: activePNG,
             imageBoxes: session.boxes.map(SavedRedactionBox.init),
-            maskStyleRaw: session.maskStyle.rawValue
+            maskStyleRaw: session.maskStyle.rawValue,
+            images: savedImages,
+            selectedImageIndex: session.activeProjectImageIndex
         )
     }
 
@@ -1259,8 +1325,9 @@ struct ContentView: View {
         if !saveAs, let url = projects.activeProjectURL, let existingID = projects.activeProjectID {
             let project = snapshotProject(id: existingID, name: projects.activeProjectName)
             do {
-                try ProjectStore.save(project, to: url)
+                try ProjectStore.save(project, to: url, password: projects.activeProjectPassword)
                 projects.isDirty = false
+                projects.activeProjectIsEncrypted = !(projects.activeProjectPassword ?? "").isEmpty
                 projects.recentProjects = ProjectStore.recordRecent(project, url: url)
                 return true
             } catch {
@@ -1292,11 +1359,12 @@ struct ContentView: View {
         let targetID = saveAs ? UUID() : (projects.activeProjectID ?? UUID())
         let project = snapshotProject(id: targetID, name: targetName)
         do {
-            try ProjectStore.save(project, to: url)
+            try ProjectStore.save(project, to: url, password: projects.activeProjectPassword)
             projects.activeProjectID = project.id
             projects.activeProjectURL = url
             projects.activeProjectName = project.name
             projects.isDirty = false
+            projects.activeProjectIsEncrypted = !(projects.activeProjectPassword ?? "").isEmpty
             projects.recentProjects = ProjectStore.recordRecent(project, url: url)
             return true
         } catch {
@@ -1309,7 +1377,7 @@ struct ContentView: View {
         projects.activeProjectName = entered
         if let url = projects.activeProjectURL, let activeID = projects.activeProjectID {
             let project = snapshotProject(id: activeID, name: entered)
-            try? ProjectStore.save(project, to: url)
+            try? ProjectStore.save(project, to: url, password: projects.activeProjectPassword)
             projects.isDirty = false
             projects.recentProjects = ProjectStore.recordRecent(project, url: url)
         } else {
@@ -1332,11 +1400,84 @@ struct ContentView: View {
         if !skipUnsavedCheck {
             guard confirmSaveIfDirty() else { return }
         }
-        guard let project = try? ProjectStore.load(from: url) else {
+        var password: String? = nil
+        if ProjectStore.isEncryptedFile(at: url) {
+            var message = "Enter the password for \"\(url.deletingPathExtension().lastPathComponent)\"."
+            while true {
+                guard let entered = promptPassword(title: "Unlock Encrypted Project", message: message) else {
+                    return
+                }
+                do {
+                    let project = try ProjectStore.load(from: url, password: entered)
+                    applyProject(project, url: url, password: entered)
+                    return
+                } catch ProjectStoreError.invalidPassword {
+                    message = "Incorrect password. Please try again."
+                } catch {
+                    projects.recentProjects = ProjectStore.removeRecent(url: url)
+                    return
+                }
+            }
+        }
+        guard let project = try? ProjectStore.load(from: url, password: password) else {
             projects.recentProjects = ProjectStore.removeRecent(url: url)
             return
         }
-        applyProject(project, url: url)
+        applyProject(project, url: url, password: nil)
+    }
+
+    private func configureProjectPassword() {
+        let alert = NSAlert()
+        alert.messageText = projects.activeProjectIsEncrypted ? "Change or Remove Project Password" : "Encrypt Project with Password"
+        alert.informativeText = "Enter a password to encrypt this .ghostpaste file with AES-GCM, or leave empty to remove encryption."
+        alert.addButton(withTitle: "Save Password")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.placeholderString = "Password (optional)"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let entered = field.stringValue
+        projects.activeProjectPassword = entered.isEmpty ? nil : entered
+        projects.activeProjectIsEncrypted = !entered.isEmpty
+        if projects.activeProjectURL != nil {
+            _ = saveCurrentProject(saveAs: false)
+        } else {
+            projects.isDirty = true
+        }
+    }
+
+    private func promptPassword(title: String, message: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "Unlock")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return field.stringValue
+    }
+
+    private func openTextFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, .sourceCode, .json, .data]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url,
+              let content = try? String(contentsOf: url, encoding: .utf8) else { return }
+        source = content
+        editedOutput = nil
+    }
+
+    private func exportMaskedTextFile() {
+        let text = editedOutput ?? result.text
+        guard !text.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = "masked-output.txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? text.write(to: url, atomically: true, encoding: .utf8)
     }
 
     private func deleteCurrentProject() {
@@ -1348,10 +1489,12 @@ struct ContentView: View {
         projects.activeProjectID = nil
         projects.activeProjectURL = nil
         projects.activeProjectName = "Untitled Project"
+        projects.activeProjectPassword = nil
+        projects.activeProjectIsEncrypted = false
         projects.isDirty = false
     }
 
-    private func applyProject(_ project: GhostPasteProject, url: URL) {
+    private func applyProject(_ project: GhostPasteProject, url: URL, password: String?) {
         autosaveTask?.cancel()
         restoringProject = true
         source = project.textSource
@@ -1361,13 +1504,19 @@ struct ContentView: View {
         prefs.regexRules = project.regexRules
         customPlaceholders = project.customPlaceholders
         projects.projectMappings = project.unmaskMappings
-        let style = MaskStyle(rawValue: project.maskStyleRaw) ?? .placeholder
-        let boxes = project.imageBoxes.map(\.redactionBox)
         session.syncCustomPlaceholders(project.customPlaceholders)
-        session.restore(imageData: project.imagePNGData, boxes: boxes, style: style)
+        if !project.images.isEmpty {
+            session.restoreProjectImages(project.images, selectedIndex: project.selectedImageIndex)
+        } else {
+            let style = MaskStyle(rawValue: project.maskStyleRaw) ?? .placeholder
+            let boxes = project.imageBoxes.map(\.redactionBox)
+            session.restore(imageData: project.imagePNGData, boxes: boxes, style: style)
+        }
         projects.activeProjectID = project.id
         projects.activeProjectURL = url
         projects.activeProjectName = project.name
+        projects.activeProjectPassword = password
+        projects.activeProjectIsEncrypted = !(password ?? "").isEmpty
         projects.isDirty = false
         projects.recentProjects = ProjectStore.recordRecent(project, url: url)
         masking.update(maskInput)
@@ -1881,6 +2030,9 @@ struct WorkspaceHeader: View {
                 Button("Save Project…", systemImage: "square.and.arrow.down") { projects.onSaveProject() }
                 Button("Save Project As…", systemImage: "doc.badge.plus") { projects.onSaveProjectAs() }
                 Button("Rename Project…", systemImage: "pencil") { projects.onRenameProject() }
+                Button(projects.activeProjectIsEncrypted ? "Change Password…" : "Encrypt with Password…", systemImage: "lock") {
+                    projects.onSetProjectPassword()
+                }
                 Divider()
                 Button("New Project", systemImage: "plus.square") { projects.onNewProject() }
                 Button("Open Project…", systemImage: "folder") { projects.onOpenProject() }

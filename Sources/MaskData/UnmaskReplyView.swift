@@ -103,18 +103,38 @@ struct UnmaskReplyView: View {
             }
             .frame(minHeight: 30)
             ScrollView {
-                Text(result.text.isEmpty ? "Paste an AI reply on the left to restore [SECRET_1], [EMAIL_1], [URL_1], etc." : result.text)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundStyle(result.text.isEmpty ? .secondary : .primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .padding(12)
+                Group {
+                    if result.text.isEmpty {
+                        Text("Paste an AI reply on the left to restore [SECRET_1], [EMAIL_1], [URL_1], etc.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(highlightedRestoredText(from: result.segments))
+                    }
+                }
+                .font(.system(size: 13, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .padding(12)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func highlightedRestoredText(from segments: [UnmaskTextSegment]) -> AttributedString {
+        var combined = AttributedString()
+        for segment in segments {
+            var part = AttributedString(segment.text)
+            if segment.placeholder != nil {
+                part.backgroundColor = NSColor(Theme.blue).withAlphaComponent(0.14)
+                part.foregroundColor = NSColor(Theme.blue)
+                part.font = .system(size: 13, weight: .semibold, design: .monospaced)
+            }
+            combined.append(part)
+        }
+        return combined
     }
 
     private func mappingsSidebar(mappings: [UnmaskMapping], restoredSet: Set<String>) -> some View {

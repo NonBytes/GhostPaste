@@ -142,6 +142,18 @@ struct ImageNotice: Equatable {
     var original = false
     var zoom = 1.0
     var notice: ImageNotice?
+    struct ProjectImageSlot: Identifiable {
+        let id: UUID
+        var name: String
+        var image: CGImage
+        var boxes: [RedactionBox]
+        var maskStyle: MaskStyle
+        var ocrCache: [OCRLine]?
+    }
+
+    var projectImages: [ProjectImageSlot] = []
+    var activeProjectImageIndex = 0
+
     var busy = false
     var loading = false
     var exporting = false
@@ -197,6 +209,8 @@ struct ImageNotice: Equatable {
         notice = nil
         queue = []
         queueIndex = 0
+        projectImages = []
+        activeProjectImageIndex = 0
         if NSPasteboard.general.changeCount == copiedChange { NSPasteboard.general.clearContents() }
         copiedChange = nil
     }
@@ -209,6 +223,128 @@ struct ImageNotice: Equatable {
         restoring = true
         boxes = savedBoxes
         restoring = false
+        projectImages = [ProjectImageSlot(id: UUID(), name: "Image 1", image: decoded, boxes: savedBoxes, maskStyle: restoredStyle, ocrCache: nil)]
+        activeProjectImageIndex = 0
+        refreshPreview()
+    }
+
+    func restoreProjectImages(_ saved: [SavedProjectImage], selectedIndex: Int) {
+        clear()
+        var decodedSlots: [ProjectImageSlot] = []
+        for item in saved {
+            guard let cg = ImageRedaction.decode(item.pngData) else { continue }
+            let style = MaskStyle(rawValue: item.maskStyleRaw) ?? .placeholder
+            decodedSlots.append(ProjectImageSlot(
+                id: item.id,
+                name: item.name,
+                image: cg,
+                boxes: item.boxes.map(\.redactionBox),
+                maskStyle: style,
+                ocrCache: nil
+            ))
+        }
+        guard !decodedSlots.isEmpty else { return }
+        projectImages = decodedSlots
+        let safeIndex = min(max(0, selectedIndex), decodedSlots.count - 1)
+        activeProjectImageIndex = safeIndex
+        let active = decodedSlots[safeIndex]
+        maskStyle = active.maskStyle
+        image = active.image
+        restoring = true
+        boxes = active.boxes
+        restoring = false
+        refreshPreview()
+    }
+
+    func syncCurrentSlotFromSession() {
+        guard let image else { return }
+        if projectImages.indices.contains(activeProjectImageIndex) {
+            projectImages[activeProjectImageIndex].image = image
+            projectImages[activeProjectImageIndex].boxes = boxes
+            projectImages[activeProjectImageIndex].maskStyle = maskStyle
+            projectImages[activeProjectImageIndex].ocrCache = ocrCache
+        } else if projectImages.isEmpty {
+            projectImages = [ProjectImageSlot(
+                id: UUID(),
+                name: "Image 1",
+                image: image,
+                boxes: boxes,
+                maskStyle: maskStyle,
+                ocrCache: ocrCache
+            )]
+            activeProjectImageIndex = 0
+        }
+    }
+
+    func selectProjectImage(at index: Int) {
+        guard projectImages.indices.contains(index), index != activeProjectImageIndex else { return }
+        syncCurrentSlotFromSession()
+        invalidateMatching()
+        busy = false
+        loading = false
+        activeProjectImageIndex = index
+        let slot = projectImages[index]
+        image = slot.image
+        ocrCache = slot.ocrCache
+        maskStyle = slot.maskStyle
+        restoring = true
+        boxes = slot.boxes
+        restoring = false
+        resetHistory()
+        zoom = 1
+        original = false
+        refreshPreview()
+    }
+
+    func addProjectImageData(_ data: Data?, name: String? = nil, custom: String, rules: [RegexRule], detectNames: Bool = false) {
+        guard let data, let decoded = ImageRedaction.decode(data) else { return }
+        syncCurrentSlotFromSession()
+        let nextIndex = projectImages.count
+        let slotName = name ?? "Image \(nextIndex + 1)"
+        let slot = ProjectImageSlot(
+            id: UUID(),
+            name: slotName,
+            image: decoded,
+            boxes: [],
+            maskStyle: maskStyle,
+            ocrCache: nil
+        )
+        projectImages.append(slot)
+        activeProjectImageIndex = nextIndex
+        invalidateMatching()
+        busy = false
+        loading = false
+        image = decoded
+        ocrCache = nil
+        renderedPreview = decoded
+        restoring = true
+        boxes = []
+        restoring = false
+        resetHistory()
+        zoom = 1
+        original = false
+        scan(custom, rules, detectNames: detectNames)
+    }
+
+    func removeProjectImage(at index: Int) {
+        guard projectImages.indices.contains(index) else { return }
+        projectImages.remove(at: index)
+        if projectImages.isEmpty {
+            clear()
+            return
+        }
+        let nextIndex = min(index, projectImages.count - 1)
+        activeProjectImageIndex = nextIndex
+        let slot = projectImages[nextIndex]
+        image = slot.image
+        ocrCache = slot.ocrCache
+        maskStyle = slot.maskStyle
+        restoring = true
+        boxes = slot.boxes
+        restoring = false
+        resetHistory()
+        zoom = 1
+        original = false
         refreshPreview()
     }
 
@@ -317,6 +453,14 @@ struct ImageNotice: Equatable {
             resetHistory()
             zoom = 1
             original = false
+            if projectImages.indices.contains(activeProjectImageIndex) {
+                projectImages[activeProjectImageIndex].image = decoded
+                projectImages[activeProjectImageIndex].boxes = []
+                projectImages[activeProjectImageIndex].ocrCache = nil
+            } else {
+                projectImages = [ProjectImageSlot(id: UUID(), name: "Image 1", image: decoded, boxes: [], maskStyle: maskStyle, ocrCache: nil)]
+                activeProjectImageIndex = 0
+            }
             scan(latestCustom, latestRules, detectNames: latestDetectNames)
         }
     }
@@ -757,7 +901,43 @@ struct ImageWorkspace: View {
                             .keyboardShortcut("o")
                         Button("Paste", systemImage: "doc.on.clipboard", action: pasteImage)
                             .keyboardShortcut("v")
+                        if session.image != nil {
+                            Button("Add Image", systemImage: "plus.rectangle.on.rectangle", action: addImageFromPanel)
+                                .help("Add another screenshot to this project")
+                        }
                     }.frame(height: 36)
+                    if session.projectImages.count > 1 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(Array(session.projectImages.enumerated()), id: \.element.id) { index, slot in
+                                    let active = index == session.activeProjectImageIndex
+                                    HStack(spacing: 4) {
+                                        Button {
+                                            session.selectProjectImage(at: index)
+                                        } label: {
+                                            Text(slot.name)
+                                                .font(.caption.weight(active ? .semibold : .regular))
+                                                .foregroundStyle(active ? Color.white : Color.primary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        Button {
+                                            session.removeProjectImage(at: index)
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 9, weight: .bold))
+                                                .foregroundStyle(active ? Color.white.opacity(0.85) : Color.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Remove \(slot.name)")
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(active ? Theme.blue : Color.white, in: Capsule())
+                                    .overlay(Capsule().stroke(active ? Theme.blue : Theme.border))
+                                }
+                            }
+                        }
+                    }
                     GeometryReader { proxy in
                         if let image = session.image { canvas(image, proxy.size) }
                         else {
@@ -880,6 +1060,19 @@ struct ImageWorkspace: View {
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK, !panel.urls.isEmpty {
             session.loadFiles(panel.urls, custom: custom, rules: rules, detectNames: detectNames)
+        }
+    }
+
+    private func addImageFromPanel() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        for url in panel.urls {
+            if let data = try? Data(contentsOf: url) {
+                let name = url.deletingPathExtension().lastPathComponent
+                session.addProjectImageData(data, name: name, custom: custom, rules: rules, detectNames: detectNames)
+            }
         }
     }
 

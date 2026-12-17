@@ -44,10 +44,21 @@ struct SettingsView: View {
                     Toggle("Hide Dock icon when window is closed", isOn: $prefs.hideDockIcon)
                         .toggleStyle(ThemeToggleStyle())
                     HStack {
-                        Text("Global Hotkey").font(.callout)
+                        Text("Quick Mask Hotkey").font(.callout)
                         Spacer()
-                        Picker("Global Hotkey", selection: $prefs.quickMaskHotkey) {
+                        Picker("Quick Mask Hotkey", selection: $prefs.quickMaskHotkey) {
                             ForEach(QuickMaskHotkey.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 130)
+                    }
+                    HStack {
+                        Text("Quick Unmask Hotkey").font(.callout)
+                        Spacer()
+                        Picker("Quick Unmask Hotkey", selection: $prefs.quickUnmaskHotkey) {
+                            ForEach(QuickUnmaskHotkey.allCases) { option in
                                 Text(option.title).tag(option)
                             }
                         }
@@ -60,6 +71,8 @@ struct SettingsView: View {
 
                 sectionCard(title: "Detection & Rules", systemImage: "checklist") {
                     Toggle("Auto-detect personal data & secrets", isOn: $prefs.automatic)
+                        .toggleStyle(ThemeToggleStyle())
+                    Toggle("Smart placeholder names (e.g. DB_PASSWORD)", isOn: $prefs.smartPlaceholderNaming)
                         .toggleStyle(ThemeToggleStyle())
                     Toggle("Detect names & orgs (on-device)", isOn: $prefs.detectNames)
                         .toggleStyle(ThemeToggleStyle())
