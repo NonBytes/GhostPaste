@@ -2,14 +2,15 @@
 
 <img src="Assets/RedactLens.png" alt="RedactLens icon" width="128" height="128">
 
-Offline macOS SwiftUI app to mask customer data and secrets in text and screenshots before pasting into an AI agent.
+Offline macOS SwiftUI app to mask customer data and secrets in text, screenshots, and PDFs before sharing with an AI agent.
 
 ## Features
 
-- **Text & Image modes** — side-by-side original and masked preview, color-matched cards, and per-value/per-area Mask toggles.
-- **Built-in detection** — emails, Thai phone numbers, ID/long numbers, IPv4/IPv6, URLs, bare domains, credentials, JWTs, API keys, private-key blocks, and optional on-device name/organization detection (`NLTagger`).
-- **Custom words & regex** — case-sensitive exact-match lists (`.txt`/`.text` import/export) and ICU regex rules with sample testing, plus optional local persistence (`Save locally`).
-- **On-device OCR & mask styles** — Apple Vision Accurate OCR with automatic English/Thai detection, 2x upscaling for small screenshots (`<= 1600 px`), `Placeholder` / `Solid black` / `Blur` / `Pixelate` styles, shared placeholder numbering, multi-image queue (`Export All…`), canvas shortcuts (`Delete`/`Esc`), and metadata-free PNG copy/export.
+- **Text & Image modes** — side-by-side original and masked preview (with proportional scroll sync in Text mode), color-matched grouped cards with per-area sub-cards, table search/filter, and undo/redo.
+- **Built-in & multi-line detection** — emails, Thai phone numbers, ID/long numbers, IPv4/IPv6, URLs, bare domains, credentials, JWTs, API keys, private-key blocks, optional on-device name/org detection (`NLTagger`), and wrapped secrets/URLs across line breaks (per-line boxes in Image mode keep surrounding text visible).
+- **Custom words, regex presets & JSON profiles** — exact-match word lists (`.txt`/`.text`), ICU regex rules with one-click presets (`CONFIG_ENV`, `CREDIT_CARD`, `UUID`, `BANK_ACCT`), **Import / Export Rules Profile (`.json`)**, and opt-in local persistence (`Save locally`).
+- **On-device OCR, PDF redaction & mask styles** — Apple Vision Accurate OCR (English/Thai, 2x upscaling for screenshots `<= 1600 px`), `Placeholder` / `Solid black` / `Blur` / `Pixelate` styles, click-to-select with move and corner-resize handles, multi-image & multi-page `.pdf` queues (**Export All…**, **Copy All**, **Export PDF…**), and multi-file Drag & Drop onto the window or Dock icon.
+- **Menu Bar Quick Mask** — mask **text or images** directly in your clipboard from the Menu Bar (`eye.slash.circle`) or a configurable **Global Hotkey** (`⌃⌥M`, `⌃⇧M`, `⌥⇧M`, `⌘⌥M`), with **Undo Last Quick Mask**.
 - **Offline-first** — all redaction stays in process memory with zero analytics; the app only checks GitHub Releases for newer versions (or manually via **RedactLens → Check for Updates…**).
 
 ## Download
@@ -21,16 +22,21 @@ Grab the latest **Apple Silicon** (`macOS 14+`) ZIP from [Releases](https://gith
 ## Usage
 
 ### Text mode
-1. Paste or type text in the original field.
-2. Review detected cards (repeated values share a placeholder per category) and toggle off any value you want to keep, or select any text and right-click **Add to custom mask**.
-3. Copy masked text (`⌘C` or **Copy for AI**) for your AI agent, then **Clear** when finished.
+1. Paste or type text in the original field (supports wrapped secrets/URLs across newlines).
+2. Review detected cards (repeated values share a placeholder per category) and toggle off any value to keep, or select text and right-click **Add to custom mask**.
+3. Copy masked text (`⌘C` / `⇧⌘C` or **Copy for AI**), then **Clear** when finished.
 
-### Image mode
-1. Paste (`⌘V`), drop, or open (`⌘O`) one or more images (up to 40 MP / 16,384 px per side).
-2. Review auto-detected boxes; left-drag to add manual masks, right-drag to pan, scroll to zoom, press `Delete` on a selected manual area to remove it, or click the area-count badge for the bulk table (right-click any row to copy original text).
-3. Choose `Placeholder`, `Solid black`, `Blur`, or `Pixelate`, then **Copy for AI** (`⌘C`), **Export PNG**, or **Export All…**.
+### Image & PDF mode
+1. Paste (`⌘V`), drop onto the window or Dock icon, or open (`⌘O`) one or more images or `.pdf` files.
+2. Review auto-detected boxes: click a mask (or its card/sub-card) to select, drag to move or resize via corner handles, left-drag empty space to draw a manual mask, right-drag to pan, scroll to zoom, or delete individual cards/areas.
+3. Choose `Placeholder`, `Solid black`, `Blur`, or `Pixelate`, then **Copy for AI** (`⌘C`), **Export PNG**, **Export All…**, **Copy All**, or **Export PDF…**.
 
-> **Note:** Thai names/places and text split across lines are not auto-detected—add them via **Custom words** or **Regex Rules**, and always review before sharing.
+### Menu Bar Quick Mask
+1. Copy text or an image (e.g. a screenshot) to your clipboard.
+2. Press the **Global Hotkey** (default `⌃⌥M`) or click **Mask Clipboard** in the top-right Menu Bar icon.
+3. Use **Undo Last Quick Mask** to restore the previous clipboard text or image if needed.
+
+> **Note:** Thai names/places are not auto-detected—add them via **Custom words** or **Regex Rules** (or back them up via **Actions → Export Rules Profile…**), and always review before sharing.
 
 ## Build & Test
 
@@ -38,15 +44,8 @@ Requires Xcode (**Swift 6.0+**), macOS 14+, and `xcodegen` (only if regenerating
 
 ```sh
 swift test                    # run unit tests (--disable-sandbox if needed)
+zsh scripts/build-app.sh      # build ad-hoc signed dist/RedactLens.app
 open MaskData.xcodeproj       # or build & run in Xcode (⌘R / ⌘U)
-```
-
-To package a release build:
-
-```sh
-xcodebuild -project MaskData.xcodeproj -scheme RedactLens \
-  -configuration Release -destination 'platform=macOS,arch=arm64' \
-  -derivedDataPath .build/xc DEBUG_INFORMATION_FORMAT=dwarf build
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for security review scope.
