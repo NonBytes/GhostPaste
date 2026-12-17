@@ -1956,6 +1956,12 @@ struct MaskAllButton: View {
     }
 }
 
+func matchesSidebarSearch(_ query: String, in fields: String...) -> Bool {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return true }
+    return fields.contains { $0.localizedCaseInsensitiveContains(trimmed) }
+}
+
 struct SearchField: View {
     let prompt: String
     @Binding var text: String
@@ -2046,6 +2052,7 @@ struct ComparisonView: View {
     var onResetPlaceholder: (String, String) -> Void = { _, _ in }
     var onSelectCard: (MaskReplacement) -> Void = { _ in }
     @State private var showingTable = false
+    @State private var searchText = ""
     private var allMasked: Bool {
         !replacements.isEmpty && replacements.allSatisfy { !excluded.contains($0.id) }
     }
@@ -2080,6 +2087,9 @@ struct ComparisonView: View {
             }
             Text("Toggle masking per value. Preview and copied text follow your choices.")
                 .font(.caption).foregroundStyle(.secondary)
+            if !replacements.isEmpty {
+                SearchField(prompt: "Filter values…", text: $searchText)
+            }
             Divider()
             if replacements.isEmpty {
                 VStack(spacing: 12) {
@@ -2091,9 +2101,20 @@ struct ComparisonView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                let filtered = Array(replacements.enumerated()).filter { _, entry in
+                    matchesSidebarSearch(searchText, in: entry.replacement, entry.kind, entry.original)
+                }
+                if filtered.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 24)).foregroundStyle(.secondary)
+                        Text("No matching values").font(.subheadline.weight(.medium))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
                 ScrollView {
                     LazyVStack(spacing: 20) {
-                        ForEach(Array(replacements.enumerated()), id: \.element.id) { index, entry in
+                        ForEach(filtered, id: \.element.id) { index, entry in
                             ReplacementCard(
                                 entry: entry,
                                 color: MaskColors.color(at: index),
@@ -2121,6 +2142,7 @@ struct ComparisonView: View {
                     .padding(20)
                 }
                 .padding(.horizontal, -20)
+                }
             }
             Divider()
             Label("Unmasked values are copied as their original text", systemImage: "info.circle")

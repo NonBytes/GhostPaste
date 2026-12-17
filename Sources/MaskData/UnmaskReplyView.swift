@@ -9,6 +9,7 @@ struct UnmaskReplyView: View {
 
     @State private var replyInput = ""
     @State private var copied = false
+    @State private var mappingSearch = ""
 
     private var activeMappings: [UnmaskMapping] {
         let resolved = resolveMappings()
@@ -178,6 +179,9 @@ struct UnmaskReplyView: View {
             Text("Combined placeholders from Text and Image so you can verify restored values.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if !mappings.isEmpty {
+                SearchField(prompt: "Filter mappings…", text: $mappingSearch)
+            }
             Divider()
             if mappings.isEmpty {
                 VStack(spacing: 12) {
@@ -193,15 +197,29 @@ struct UnmaskReplyView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                let filtered = mappings.filter { item in
+                    matchesSidebarSearch(mappingSearch, in: item.placeholder, item.original, item.source)
+                }
+                if filtered.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 24))
+                            .foregroundStyle(.secondary)
+                        Text("No matching mappings")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        ForEach(mappings) { item in
+                        ForEach(filtered) { item in
                             mappingCard(item, matched: restoredSet.contains(item.placeholder))
                         }
                     }
                     .padding(20)
                 }
                 .padding(.horizontal, -20)
+                }
             }
             Divider()
             HStack(spacing: 8) {

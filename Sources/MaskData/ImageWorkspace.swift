@@ -816,6 +816,7 @@ struct ImageWorkspace: View {
     @State private var targeted = false
     @State private var selected: UUID?
     @State private var showingAreasTable = false
+    @State private var areaSearch = ""
     private struct ImageActionFlags: Equatable {
         let canUndo: Bool
         let canRedo: Bool
@@ -1123,6 +1124,9 @@ struct ImageWorkspace: View {
             }
             Text("Toggle masking per area. Preview and copied image follow your choices.")
                 .font(.caption).foregroundStyle(.secondary)
+            if !session.boxes.isEmpty {
+                SearchField(prompt: "Filter areas…", text: $areaSearch)
+            }
             Divider()
             if session.boxes.isEmpty {
                 VStack(spacing: 12) {
@@ -1135,7 +1139,16 @@ struct ImageWorkspace: View {
             } else {
                 let labels = RedactionBox.placeholderLabels(for: session.boxes)
                 let colorIndices = RedactionBox.colorIndices(for: session.boxes)
-                let groups = areaGroups(for: session.boxes, labels: labels, colorIndices: colorIndices)
+                let groups = areaGroups(for: session.boxes, labels: labels, colorIndices: colorIndices).filter { group in
+                    matchesSidebarSearch(areaSearch, in: group.placeholderLabel, group.label, group.originalText)
+                }
+                if groups.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 24)).foregroundStyle(.secondary)
+                        Text("No matching areas").font(.subheadline.weight(.medium))
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
                 ScrollView {
                     LazyVStack(spacing: 20) {
                         ForEach(groups) { group in
@@ -1144,6 +1157,7 @@ struct ImageWorkspace: View {
                     }.padding(20)
                 }
                 .padding(.horizontal, -20)
+                }
             }
             HStack {
                 if session.busy || session.matching || session.loading || session.exporting { ProgressView().controlSize(.small) }
