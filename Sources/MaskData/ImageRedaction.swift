@@ -109,6 +109,51 @@ struct OCRLine: Sendable {
         guard reconstructed == text, !boxes.isEmpty else { return fallback() }
         return boxes
     }
+
+    // A value that visually wraps onto the next line in the source screenshot (e.g. a long
+    // token with no spaces) is split across two separate Vision observations with no separator
+    // between them, and matching each OCRLine alone only ever sees one half. Joining adjacent
+    // lines into one, concatenated with no separator, lets detected() see the whole value.
+    // Only offered for lines close enough in height and position to plausibly be a wrap of one
+    // line, not two unrelated ones; `applyOCR` tries this in addition to (never instead of) each
+    // line alone, since the fields that aren't actually a wrap just yield no extra match.
+    static func joined(_ first: OCRLine, _ second: OCRLine) -> OCRLine? {
+        guard first.bounds.height > 0, second.bounds.height > 0 else { return nil }
+        let heightRatio = second.bounds.height / first.bounds.height
+        guard heightRatio > 0.5, heightRatio < 2 else { return nil }
+        // Vision's bounding boxes have their origin at the bottom left: a line above another has
+        // the larger minY. A gap of roughly one line's height or less keeps this to lines that
+        // are actually adjacent, not two paragraphs apart.
+        let gap = first.bounds.minY - second.bounds.maxY
+        guard gap >= -0.3 * first.bounds.height, gap <= 1.5 * first.bounds.height else { return nil }
+        let offset = first.text.utf16.count
+        let shiftedWords = second.words.map {
+            OCRWord(range: NSRange(location: $0.range.location + offset, length: $0.range.length), bounds: $0.bounds)
+        }
+        return OCRLine(text: first.text + second.text, bounds: first.bounds.union(second.bounds), words: first.words + shiftedWords)
+    }
+}
+
+extension Array where Element == OCRLine {
+    // Every redaction box detected across these OCR lines: each line alone, plus each adjacent
+    // pair joined (see OCRLine.joined) to also catch a value that visually wraps across two
+    // lines. Two different adjacent pairs can each rediscover the same (or a smaller, already-
+    // covered) match, so this keeps only the largest box at each spot: a wrapped value ends up
+    // masked once, in full, rather than stacked under a leftover partial box.
+    func detectedBoxes(custom: String, rules: [RegexRule], detectNames: Bool = false) -> [RedactionBox] {
+        let direct = flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
+        let joinedBoxes = zip(self, dropFirst())
+            .compactMap { OCRLine.joined($0, $1) }
+            .flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
+        guard !joinedBoxes.isEmpty else { return direct }
+        var kept: [RedactionBox] = []
+        for box in (direct + joinedBoxes).sorted(by: { $0.rect.width * $0.rect.height > $1.rect.width * $1.rect.height }) {
+            let shrunk = box.rect.insetBy(dx: box.rect.width * 0.01, dy: box.rect.height * 0.01)
+            guard !kept.contains(where: { $0.rect.contains(shrunk) }) else { continue }
+            kept.append(box)
+        }
+        return kept
+    }
 }
 
 enum ImageInput: Sendable {
@@ -157,7 +202,7 @@ enum ImageRedaction {
     }
 
     static func scan(_ image: CGImage, custom: String, rules: [RegexRule], detectNames: Bool = false) throws -> [RedactionBox] {
-        try recognize(image).flatMap { $0.detected(custom: custom, rules: rules, detectNames: detectNames) }
+        try recognize(image).detectedBoxes(custom: custom, rules: rules, detectNames: detectNames)
     }
 
     static func recognize(_ image: CGImage) throws -> [OCRLine] {

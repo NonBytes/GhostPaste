@@ -255,6 +255,36 @@ import UniformTypeIdentifiers
     #expect(incomplete.detected(custom: "", rules: []).first?.originalText == text)
 }
 
+@Test func wrappedSecretAcrossTwoLinesIsFullyRedactedNotJustTheFirstHalf() {
+    // A long token with no spaces wraps onto the next visual line in the source screenshot, so
+    // Vision reports it as two separate lines with nothing to join them. Each line alone only
+    // sees half the value.
+    let firstHalf = "PASSWORD=EC7A1F8E20E0409B028BC4D003F9AAF983"
+    let secondHalf = "4C531862A5482B519D8D43B2D41D77"
+    let firstBounds = CGRect(x: 0.05, y: 0.6, width: 0.9, height: 0.05)
+    let secondBounds = CGRect(x: 0.05, y: 0.55, width: 0.6, height: 0.05)
+    let first = OCRLine(text: firstHalf, bounds: firstBounds,
+        words: [OCRWord(range: (firstHalf as NSString).range(of: firstHalf), bounds: firstBounds)])
+    let second = OCRLine(text: secondHalf, bounds: secondBounds,
+        words: [OCRWord(range: (secondHalf as NSString).range(of: secondHalf), bounds: secondBounds)])
+
+    #expect(first.detected(custom: "", rules: []).first?.originalText == firstHalf)
+    #expect(second.detected(custom: "", rules: []).isEmpty)
+
+    let boxes = [first, second].detectedBoxes(custom: "", rules: [])
+    #expect(boxes.count == 1)
+    #expect(boxes.first?.originalText == firstHalf + secondHalf)
+    #expect(boxes.first!.rect.height > firstBounds.height * 1.5)
+}
+
+@Test func unrelatedDistantLinesAreNotJoined() {
+    let a = OCRLine(text: "TOKEN=abc123", bounds: CGRect(x: 0.05, y: 0.9, width: 0.3, height: 0.05),
+        words: [OCRWord(range: NSRange(location: 0, length: 12), bounds: CGRect(x: 0.05, y: 0.9, width: 0.3, height: 0.05))])
+    let b = OCRLine(text: "def456", bounds: CGRect(x: 0.05, y: 0.1, width: 0.3, height: 0.05),
+        words: [OCRWord(range: NSRange(location: 0, length: 6), bounds: CGRect(x: 0.05, y: 0.1, width: 0.3, height: 0.05))])
+    #expect(OCRLine.joined(a, b) == nil)
+}
+
 @Test func placeholderLabelsShareDuplicateValuesAndSeparateManualAreas() {
     let boxes = [
         RedactionBox(label: "EMAIL", rect: .zero, originalText: "same@example.com"),

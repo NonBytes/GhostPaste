@@ -308,7 +308,7 @@ struct ImageNotice: Equatable {
             while let job = pendingMatch {
                 pendingMatch = nil
                 let found = await Task.detached(priority: .userInitiated) {
-                    job.lines.flatMap { $0.detected(custom: job.custom, rules: job.rules, detectNames: job.detectNames) }
+                    job.lines.detectedBoxes(custom: job.custom, rules: job.rules, detectNames: job.detectNames)
                 }.value
                 guard job.token == matchGeneration else { continue }
                 boxes = found + boxes.filter { $0.label == "Manual" }
