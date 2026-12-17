@@ -531,6 +531,12 @@ struct RedactLensApp: App {
             if let count = prefs.lastQuickMaskCount {
                 Text("Last masked: \(count) value\(count == 1 ? "" : "s")")
             }
+            if projects.activeProjectURL != nil {
+                Divider()
+                Button("Add Clipboard to \"\(projects.activeProjectName)\"") {
+                    projects.onAddClipboardToProject()
+                }
+            }
             Divider()
             Button("Show GhostPaste") {
                 NSApplication.shared.setActivationPolicy(.regular)
@@ -1022,6 +1028,35 @@ struct ContentView: View {
         projects.onOpenRecentProject = { recent in openProjectFile(at: recent.url) }
         projects.onRenameProject = renameCurrentProject
         projects.onDeleteProject = deleteCurrentProject
+        projects.onAddClipboardToProject = addClipboardToProject
+    }
+
+    private func addClipboardToProject() {
+        let pb = NSPasteboard.general
+        if let text = pb.string(forType: .string), !text.isEmpty {
+            commitModeMappings(.text)
+            source = source.isEmpty ? text : source + "\n\n" + text
+            mode = .text
+            projects.isDirty = true
+            if prefs.showQuickMaskHUD {
+                QuickMaskHUD.shared.show("Added text to \(projects.activeProjectName)")
+            }
+            return
+        }
+        if let data = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
+            commitModeMappings(.image)
+            session.syncReservedPlaceholders(reservedPlaceholders(for: .text))
+            session.load(data, custom: prefs.custom, rules: prefs.regexRules, detectNames: prefs.detectNames)
+            mode = .image
+            projects.isDirty = true
+            if prefs.showQuickMaskHUD {
+                QuickMaskHUD.shared.show("Added image to \(projects.activeProjectName)")
+            }
+            return
+        }
+        if prefs.showQuickMaskHUD {
+            QuickMaskHUD.shared.show("Clipboard is empty", isWarning: true)
+        }
     }
 
     private func newProject() {

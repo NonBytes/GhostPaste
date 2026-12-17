@@ -138,6 +138,7 @@ enum ProjectStore {
     @ObservationIgnored var onOpenRecentProject: (RecentProject) -> Void = { _ in }
     @ObservationIgnored var onRenameProject: () -> Void = {}
     @ObservationIgnored var onDeleteProject: () -> Void = {}
+    @ObservationIgnored var onAddClipboardToProject: () -> Void = {}
 
     init() {
         refreshList()
