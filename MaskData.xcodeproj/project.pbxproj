@@ -31,6 +31,7 @@
 		DBB0C3548DFC497CF3036E2E /* HighlightedTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBF8FD1460DDDF745314CB76 /* HighlightedTextEditor.swift */; };
 		DEB7B4160792AA4AB383AC89 /* RegexRuleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A67010DD34FC056E730FB12 /* RegexRuleTests.swift */; };
 		E02AA75A17C694803C07131C /* OCRService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69B228F14F6F8D46CBF66145 /* OCRService.swift */; };
+		E4F9AD7970D81C1299533E83 /* UndoRedoStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 268496478D70E9105C7D0205 /* UndoRedoStack.swift */; };
 		F881188AB8CBD5AC520E983D /* ImagePanScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FD06285DD3EE0E393FAA05C /* ImagePanScrollView.swift */; };
 		FA50602A68B3487F68F0F463 /* RedactLens.png in Resources */ = {isa = PBXBuildFile; fileRef = E477D7D9AA3AA5E29A4340DA /* RedactLens.png */; };
 		FBEB84F71AB278B9DC19A36E /* MaskerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 816F1DCD0B95A5FE94CED742 /* MaskerTests.swift */; };
@@ -50,6 +51,7 @@
 		04B2CB5FE06714C64A540D36 /* ImagePanScrollViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePanScrollViewTests.swift; sourceTree = "<group>"; };
 		1492A3BE2A27297C822ED51D /* CustomWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomWordsTests.swift; sourceTree = "<group>"; };
 		23AA9A2DD230338C568B9263 /* MaskDataApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaskDataApp.swift; sourceTree = "<group>"; };
+		268496478D70E9105C7D0205 /* UndoRedoStack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndoRedoStack.swift; sourceTree = "<group>"; };
 		4A67010DD34FC056E730FB12 /* RegexRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegexRuleTests.swift; sourceTree = "<group>"; };
 		4FD06285DD3EE0E393FAA05C /* ImagePanScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePanScrollView.swift; sourceTree = "<group>"; };
 		538BF3CEA68AB2146A4735C9 /* RedactionAreasTableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedactionAreasTableView.swift; sourceTree = "<group>"; };
@@ -108,6 +110,7 @@
 				DDA5534FC25C813CC5FB7BA6 /* RegexRulesView.swift */,
 				C98ADD864CC576380CA2C600 /* RulesStore.swift */,
 				FD28A48ADB92A07D67168138 /* TextMaskSession.swift */,
+				268496478D70E9105C7D0205 /* UndoRedoStack.swift */,
 				E334E134AB90A14756473EEF /* UpdateChecker.swift */,
 			);
 			name = MaskData;
@@ -251,6 +254,7 @@
 				C0DCC8643951FE66383AF967 /* RegexRulesView.swift in Sources */,
 				C0273B9FA72A77BE18D05C6F /* RulesStore.swift in Sources */,
 				60A400464A386020797BCB37 /* TextMaskSession.swift in Sources */,
+				E4F9AD7970D81C1299533E83 /* UndoRedoStack.swift in Sources */,
 				2809BC13CCA1A670288F71E5 /* UpdateChecker.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -302,13 +306,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 0.5.4;
+				CURRENT_PROJECT_VERSION = 0.5.7;
 				INFOPLIST_FILE = Config/App.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.5.4;
+				MARKETING_VERSION = 0.5.7;
 				PRODUCT_BUNDLE_IDENTIFIER = local.maskdata.app;
 				PRODUCT_MODULE_NAME = MaskData;
 				SDKROOT = macosx;
@@ -385,13 +389,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 0.5.4;
+				CURRENT_PROJECT_VERSION = 0.5.7;
 				INFOPLIST_FILE = Config/App.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.5.4;
+				MARKETING_VERSION = 0.5.7;
 				PRODUCT_BUNDLE_IDENTIFIER = local.maskdata.app;
 				PRODUCT_MODULE_NAME = MaskData;
 				SDKROOT = macosx;

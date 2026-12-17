@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.7 — 2026-12-17
+
+- Detect wrapped secrets and URLs across adjacent lines in Image mode (`OCRLine.areAdjacent`, `detectedBoxes`) with per-line redaction boxes so surrounding non-sensitive text stays unmasked, and across newlines in Text mode / Mask Clipboard (`Masker.extendedWrappedRange`).
+- Unify placeholder colors across canvas, exported PNG, sidebar cards, and **Redaction areas** table (`RedactionBox.colorIndices(for:)`).
+- Group repeated/wrapped image areas sharing the same placeholder into one parent card with per-area sub-cards, full-card click-to-select, selection icons (`circle` / `checkmark.circle.fill`), delete buttons for every card and sub-card, and full-pill capsule hit areas across both Text and Image sidebars.
+
+## 0.5.6 — 2026-12-17
+
+- Drag selected mask areas directly on the image canvas to move them, with improved real-time drag accuracy and text-mode undo/redo support.
+
 ## 0.5.5 — 2026-12-17
 
 - Click a mask directly on the image canvas to select it, with four draggable corner handles to resize it in place (OCR-detected and manually drawn areas alike).
