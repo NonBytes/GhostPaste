@@ -636,6 +636,7 @@ struct ContentView: View {
     @State private var copied = false
     @State private var clipboardChange: Int?
     @State private var excluded: Set<String> = []
+    @State private var customPlaceholders: [String: String] = [:]
     @State private var masking = TextMaskSession()
     // Tracks whichever text editor's selection changed last, so the toolbar's "Add to custom mask"
     // button works for people who don't reach for the right-click menu. The view itself is kept
@@ -648,7 +649,8 @@ struct ContentView: View {
     private var maskInput: TextMaskInput {
         .init(source: source, custom: prefs.custom, automatic: prefs.automatic,
               excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames,
-              reservedPlaceholders: reservedPlaceholders(for: .image))
+              reservedPlaceholders: reservedPlaceholders(for: .image),
+              customPlaceholders: customPlaceholders)
     }
 
     @State private var mode: WorkspaceMode = .text
@@ -748,9 +750,19 @@ struct ContentView: View {
     private var workspaceContent: some View {
         switch mode {
         case .image:
-            ImageWorkspace(session: session, mode: $mode, detectNames: $prefs.detectNames,
-                           custom: prefs.custom, rules: prefs.regexRules,
-                           words: openWordsWindow, regex: openRegexWindow)
+            ImageWorkspace(
+                session: session,
+                mode: $mode,
+                detectNames: $prefs.detectNames,
+                custom: prefs.custom,
+                rules: prefs.regexRules,
+                words: openWordsWindow,
+                regex: openRegexWindow,
+                customPlaceholders: customPlaceholders,
+                isPlaceholderInUse: isPlaceholderInUse,
+                onRenamePlaceholder: renamePlaceholder,
+                onResetPlaceholder: resetPlaceholder
+            )
         case .text:
             textWorkspace
         case .unmask:
@@ -938,7 +950,14 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        ComparisonView(replacements: result.replacements, excluded: $excluded)
+        ComparisonView(
+            replacements: result.replacements,
+            excluded: $excluded,
+            customPlaceholders: customPlaceholders,
+            isPlaceholderInUse: isPlaceholderInUse,
+            onRenamePlaceholder: renamePlaceholder,
+            onResetPlaceholder: resetPlaceholder
+        )
             .frame(width: Theme.sidebarWidth)
             .frame(maxHeight: .infinity)
         }
@@ -1015,7 +1034,11 @@ struct ContentView: View {
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
         switch targetMode {
         case .image:
-            let labels = RedactionBox.placeholderLabels(for: session.boxes, reservedPlaceholders: session.reservedPlaceholders)
+            let labels = RedactionBox.placeholderLabels(
+                for: session.boxes,
+                reservedPlaceholders: session.reservedPlaceholders,
+                customPlaceholders: customPlaceholders
+            )
             return zip(session.boxes, labels).compactMap { box, label -> UnmaskMapping? in
                 guard box.enabled, !box.originalText.isEmpty else { return nil }
                 return UnmaskMapping(placeholder: label, original: box.originalText, source: "Image")
@@ -1027,6 +1050,42 @@ struct ContentView: View {
         case .unmask:
             return projects.projectMappings
         }
+    }
+
+    private func isPlaceholderInUse(_ candidate: String, excludingOriginal original: String) -> Bool {
+        combinedWorkspaceMappings().contains {
+            $0.placeholder == candidate && $0.original != original
+        }
+    }
+
+    private func renamePlaceholder(original: String, oldPlaceholder: String, newPlaceholder: String) {
+        guard !original.isEmpty else { return }
+        customPlaceholders[original] = newPlaceholder
+        for index in projects.projectMappings.indices {
+            if projects.projectMappings[index].original == original
+                || projects.projectMappings[index].placeholder == oldPlaceholder {
+                let source = projects.projectMappings[index].source
+                projects.projectMappings[index] = UnmaskMapping(
+                    placeholder: newPlaceholder,
+                    original: original,
+                    source: source
+                )
+            }
+        }
+        session.syncCustomPlaceholders(customPlaceholders)
+        masking.update(maskInput)
+        markProjectDirty()
+    }
+
+    private func resetPlaceholder(original: String, currentPlaceholder: String) {
+        guard !original.isEmpty else { return }
+        customPlaceholders.removeValue(forKey: original)
+        projects.projectMappings.removeAll {
+            $0.original == original || $0.placeholder == currentPlaceholder
+        }
+        session.syncCustomPlaceholders(customPlaceholders)
+        masking.update(maskInput)
+        markProjectDirty()
     }
 
     private func wireProjects() {
@@ -1074,6 +1133,8 @@ struct ContentView: View {
         source = ""
         editedOutput = nil
         excluded.removeAll()
+        customPlaceholders.removeAll()
+        session.syncCustomPlaceholders([:])
         copied = false
         projects.projectMappings = []
         projects.activeProjectID = nil
@@ -1093,6 +1154,7 @@ struct ContentView: View {
             customWords: prefs.custom,
             regexRules: prefs.regexRules,
             unmaskMappings: combinedWorkspaceMappings(),
+            customPlaceholders: customPlaceholders,
             imagePNGData: session.image.flatMap(ProjectStore.pngData(from:)),
             imageBoxes: session.boxes.map(SavedRedactionBox.init),
             maskStyleRaw: session.maskStyle.rawValue
@@ -1190,9 +1252,11 @@ struct ContentView: View {
         excluded = Set(project.excludedIDs)
         prefs.custom = project.customWords
         prefs.regexRules = project.regexRules
+        customPlaceholders = project.customPlaceholders
         projects.projectMappings = project.unmaskMappings
         let style = MaskStyle(rawValue: project.maskStyleRaw) ?? .placeholder
         let boxes = project.imageBoxes.map(\.redactionBox)
+        session.syncCustomPlaceholders(project.customPlaceholders)
         session.restore(imageData: project.imagePNGData, boxes: boxes, style: style)
         projects.activeProjectID = project.id
         projects.activeProjectURL = url
@@ -1447,6 +1511,10 @@ struct ActionButtonStyle: ButtonStyle {
 struct ComparisonView: View {
     let replacements: [MaskReplacement]
     @Binding var excluded: Set<String>
+    var customPlaceholders: [String: String] = [:]
+    var isPlaceholderInUse: (String, String) -> Bool = { _, _ in false }
+    var onRenamePlaceholder: (String, String, String) -> Void = { _, _, _ in }
+    var onResetPlaceholder: (String, String) -> Void = { _, _ in }
     @State private var showingTable = false
     private var allMasked: Bool {
         !replacements.isEmpty && replacements.allSatisfy { !excluded.contains($0.id) }
@@ -1496,13 +1564,25 @@ struct ComparisonView: View {
                 ScrollView {
                     LazyVStack(spacing: 20) {
                         ForEach(Array(replacements.enumerated()), id: \.element.id) { index, entry in
-                            ReplacementCard(entry: entry, color: MaskColors.color(at: index), isMasked: Binding(
-                                get: { !excluded.contains(entry.id) },
-                                set: { enabled in
-                                    if enabled { excluded.remove(entry.id) }
-                                    else { excluded.insert(entry.id) }
+                            ReplacementCard(
+                                entry: entry,
+                                color: MaskColors.color(at: index),
+                                isMasked: Binding(
+                                    get: { !excluded.contains(entry.id) },
+                                    set: { enabled in
+                                        if enabled { excluded.remove(entry.id) }
+                                        else { excluded.insert(entry.id) }
+                                    }
+                                ),
+                                isCustom: customPlaceholders[entry.original] != nil,
+                                isPlaceholderInUse: isPlaceholderInUse,
+                                onRename: { newName in
+                                    onRenamePlaceholder(entry.original, entry.replacement, newName)
+                                },
+                                onReset: {
+                                    onResetPlaceholder(entry.original, entry.replacement)
                                 }
-                            ))
+                            )
                         }
                     }
                     .padding(20)
@@ -1528,6 +1608,10 @@ private struct ReplacementCard: View {
     let entry: MaskReplacement
     let color: Color
     @Binding var isMasked: Bool
+    let isCustom: Bool
+    let isPlaceholderInUse: (String, String) -> Bool
+    let onRename: (String) -> Void
+    let onReset: () -> Void
     @State private var expanded = false
 
     var body: some View {
@@ -1567,15 +1651,17 @@ private struct ReplacementCard: View {
                         .buttonStyle(.plain).font(.caption).foregroundStyle(color)
                 }
             }
-            HStack(spacing: 8) {
-                Image(systemName: isMasked ? "arrow.turn.down.right" : "eye").foregroundStyle(isMasked ? color : .secondary)
-                Text(isMasked ? entry.replacement : "Keep original")
-                    .font(.system(.callout, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(isMasked ? color : .secondary).textSelection(.enabled)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(isMasked ? color.opacity(0.08) : Color.gray.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+            EditablePlaceholderBar(
+                placeholder: entry.replacement,
+                originalValue: entry.original,
+                isMasked: isMasked,
+                canEdit: isMasked && !entry.original.isEmpty,
+                isCustom: isCustom,
+                color: color,
+                isPlaceholderInUse: isPlaceholderInUse,
+                onSave: onRename,
+                onReset: onReset
+            )
         }
         .padding(14)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 11))

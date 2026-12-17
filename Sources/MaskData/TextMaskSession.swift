@@ -9,6 +9,7 @@ struct TextMaskInput: Equatable, Sendable {
     var rules: [RegexRule]
     var detectNames: Bool = false
     var reservedPlaceholders: [String: String] = [:]
+    var customPlaceholders: [String: String] = [:]
 }
 
 @MainActor @Observable final class TextMaskSession {
@@ -22,7 +23,8 @@ struct TextMaskInput: Equatable, Sendable {
     init(calculate: @escaping @Sendable (TextMaskInput) -> MaskResult = {
         Masker.mask($0.source, custom: $0.custom, automatic: $0.automatic,
                     excluded: $0.excluded, regexRules: $0.rules, detectNames: $0.detectNames,
-                    reservedPlaceholders: $0.reservedPlaceholders)
+                    reservedPlaceholders: $0.reservedPlaceholders,
+                    customPlaceholders: $0.customPlaceholders)
     }) {
         self.calculate = calculate
     }

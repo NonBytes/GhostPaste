@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MaskData
 
@@ -162,4 +163,58 @@ import Testing
     let input = "https://example.com/very/long/path/token12345678\nPlease check this link"
     let result = Masker.mask(input, custom: "")
     #expect(result.text == "[URL_1]\nPlease check this link")
+}
+
+@Test func normalizedCustomPlaceholderHandlesBracketsAndWhitespace() {
+    #expect(Masker.normalizedCustomPlaceholder("DB_PASS") == "[DB_PASS]")
+    #expect(Masker.normalizedCustomPlaceholder("[DB_PASS]") == "[DB_PASS]")
+    #expect(Masker.normalizedCustomPlaceholder("  prod api key  ") == "[prod_api_key]")
+    #expect(Masker.normalizedCustomPlaceholder("   ") == nil)
+    #expect(Masker.normalizedCustomPlaceholder("[]") == nil)
+}
+
+@Test func customPlaceholderRenamesValueAvoidsCollisionAndUnmasks() {
+    let input = "primary=10.0.0.1 backup=192.168.1.1"
+    let customMap = ["10.0.0.1": "[IP_2]"]
+    let result = Masker.mask(input, custom: "", customPlaceholders: customMap)
+
+    #expect(result.text == "primary=[IP_2] backup=[IP_1]")
+    #expect(Set(result.replacements.map(\.replacement)) == ["[IP_1]", "[IP_2]"])
+
+    let mappings = result.replacements.map {
+        UnmaskMapping(placeholder: $0.replacement, original: $0.original, source: "Text")
+    }
+    let restored = Masker.unmaskReply("Connect to [IP_2] or [IP_1]", using: mappings)
+    #expect(restored.text == "Connect to 10.0.0.1 or 192.168.1.1")
+    #expect(restored.restoredCount == 2)
+}
+
+@Test func imagePlaceholderLabelsRespectCustomPlaceholders() {
+    let boxes = [
+        RedactionBox(label: "IP", rect: CGRect(x: 0, y: 0, width: 0.2, height: 0.1), originalText: "10.0.0.1"),
+        RedactionBox(label: "IP", rect: CGRect(x: 0, y: 0.2, width: 0.2, height: 0.1), originalText: "192.168.1.1")
+    ]
+    let labels = RedactionBox.placeholderLabels(
+        for: boxes,
+        customPlaceholders: ["10.0.0.1": "[PROD_IP]"]
+    )
+    #expect(labels == ["[PROD_IP]", "[IP_1]"])
+}
+
+@Test func projectRoundTripAndLegacyDecodeForCustomPlaceholders() throws {
+    let project = GhostPasteProject(
+        name: "Rename Test",
+        textSource: "host=10.0.0.1",
+        customPlaceholders: ["10.0.0.1": "[PROD_HOST]"]
+    )
+    let encoded = try ProjectStore.exportData(project)
+    let decoded = try ProjectStore.importProject(from: encoded)
+    #expect(decoded.customPlaceholders == ["10.0.0.1": "[PROD_HOST]"])
+
+    let legacyJSON = Data("""
+    {"version":1,"name":"Legacy","textSource":"hello"}
+    """.utf8)
+    let legacyDecoded = try JSONDecoder().decode(GhostPasteProject.self, from: legacyJSON)
+    #expect(legacyDecoded.name == "Legacy")
+    #expect(legacyDecoded.customPlaceholders.isEmpty)
 }
