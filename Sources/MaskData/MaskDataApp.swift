@@ -361,6 +361,8 @@ final class AppPreferences {
 
 extension Notification.Name {
     static let redactLensOpenFiles = Notification.Name("redactLensOpenFiles")
+    static let ghostPasteToggleFind = Notification.Name("ghostPasteToggleFind")
+    static let ghostPasteToggleJumpToLine = Notification.Name("ghostPasteToggleJumpToLine")
 }
 
 final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -513,6 +515,12 @@ struct RedactLensApp: App {
             CommandMenu("Actions") {
                 Button("Paste from Clipboard") { MenuActions.shared.textActions?.paste() }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
+                    .disabled(MenuActions.shared.textActions == nil)
+                Button("Find in Text…") { NotificationCenter.default.post(name: .ghostPasteToggleFind, object: nil) }
+                    .keyboardShortcut("f", modifiers: [.command])
+                    .disabled(MenuActions.shared.textActions == nil)
+                Button("Jump to Line…") { NotificationCenter.default.post(name: .ghostPasteToggleJumpToLine, object: nil) }
+                    .keyboardShortcut("l", modifiers: [.command])
                     .disabled(MenuActions.shared.textActions == nil)
                 Button("Open Image…") { MenuActions.shared.imageActions?.open() }
                     .disabled(MenuActions.shared.imageActions == nil)
@@ -1167,20 +1175,12 @@ struct ContentView: View {
         .onAppear { syncTextMenuActions() }
         .onChange(of: canCopyTextForAI) { syncTextMenuActions() }
         .onDisappear { MenuActions.shared.textActions = nil }
-        .background {
-            Group {
-                Button("") {
-                    showTextFind.toggle()
-                    if !showTextFind { textFindQuery = "" }
-                }
-                .keyboardShortcut("f", modifiers: .command)
-                Button("") {
-                    showJumpToLine.toggle()
-                }
-                .keyboardShortcut("l", modifiers: .command)
-            }
-            .frame(width: 0, height: 0)
-            .opacity(0)
+        .onReceive(NotificationCenter.default.publisher(for: .ghostPasteToggleFind)) { _ in
+            showTextFind.toggle()
+            if !showTextFind { textFindQuery = "" }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .ghostPasteToggleJumpToLine)) { _ in
+            showJumpToLine.toggle()
         }
         .frame(minWidth: 1220, minHeight: 780)
         .background(Theme.background)
