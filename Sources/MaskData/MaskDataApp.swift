@@ -361,6 +361,8 @@ final class AppPreferences {
 
 extension Notification.Name {
     static let redactLensOpenFiles = Notification.Name("redactLensOpenFiles")
+    static let ghostPasteToggleFind = Notification.Name("ghostPasteToggleFind")
+    static let ghostPasteToggleJumpToLine = Notification.Name("ghostPasteToggleJumpToLine")
 }
 
 final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -513,6 +515,12 @@ struct RedactLensApp: App {
             CommandMenu("Actions") {
                 Button("Paste from Clipboard") { MenuActions.shared.textActions?.paste() }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
+                    .disabled(MenuActions.shared.textActions == nil)
+                Button("Find in Text…") { NotificationCenter.default.post(name: .ghostPasteToggleFind, object: nil) }
+                    .keyboardShortcut("f", modifiers: [.command])
+                    .disabled(MenuActions.shared.textActions == nil)
+                Button("Jump to Line…") { NotificationCenter.default.post(name: .ghostPasteToggleJumpToLine, object: nil) }
+                    .keyboardShortcut("l", modifiers: [.command])
                     .disabled(MenuActions.shared.textActions == nil)
                 Button("Open Image…") { MenuActions.shared.imageActions?.open() }
                     .disabled(MenuActions.shared.imageActions == nil)
@@ -697,14 +705,20 @@ struct ContentView: View {
     @State private var cachedProjectPNGs: [ObjectIdentifier: Data] = [:]
     @State private var scrollSync = ScrollSyncCoordinator()
     @AppStorage("syncTextScroll") private var syncTextScroll = true
+    @State private var showTextFind = false
+    @State private var textFindQuery = ""
+    @State private var showJumpToLine = false
+    @State private var jumpLineText = ""
 
     var body: some View {
-        MenuActions.shared.sharedActions = SharedActions(
-            manageWords: openWordsWindow,
-            regexRules: openRegexWindow,
-            openSettings: openSettingsWindow
-        )
-        return mainShell
+        mainShell
+            .onAppear {
+                MenuActions.shared.sharedActions = SharedActions(
+                    manageWords: openWordsWindow,
+                    regexRules: openRegexWindow,
+                    openSettings: openSettingsWindow
+                )
+            }
             .onChange(of: syncTextScroll) { scrollSync.isEnabled = syncTextScroll }
             .onChange(of: source) { oldValue, newValue in
                 if oldValue.isEmpty && !newValue.isEmpty {
@@ -791,6 +805,7 @@ struct ContentView: View {
     }
 
     private func handleModeChange(_ newMode: WorkspaceMode) {
+        if newMode != .image { session.syncCurrentSlotFromSession() }
         if newMode != .text { MenuActions.shared.textActions = nil }
         if newMode != .image { MenuActions.shared.imageActions = nil }
         if newMode == .image {
@@ -813,6 +828,7 @@ struct ContentView: View {
                 session: session,
                 mode: $mode,
                 detectNames: $prefs.detectNames,
+                smartNaming: $prefs.smartPlaceholderNaming,
                 custom: prefs.custom,
                 rules: prefs.regexRules,
                 words: openWordsWindow,
@@ -939,12 +955,20 @@ struct ContentView: View {
         }
     }
 
-    private var textWorkspace: some View {
+    private var canCopyTextForAI: Bool {
+        !source.isEmpty && masking.isCurrent(maskInput)
+    }
+
+    private func syncTextMenuActions() {
         MenuActions.shared.textActions = TextActions(
             paste: pasteFromClipboard,
             copyForAI: copyTextForAI,
-            canCopyForAI: !source.isEmpty && masking.isCurrent(maskInput))
-        return HStack(alignment: .top, spacing: 20) {
+            canCopyForAI: canCopyTextForAI
+        )
+    }
+
+    private var textWorkspace: some View {
+        HStack(alignment: .top, spacing: 20) {
         VStack(alignment: .leading, spacing: 20) {
             WorkspaceHeader(mode: $mode)
 
@@ -955,6 +979,49 @@ struct ContentView: View {
                 trailingTitle: "Automatic detection") {
                     Text(prefs.automatic ? "Enabled" : "Disabled")
                 }
+
+            if showTextFind || showJumpToLine {
+                HStack(spacing: 10) {
+                    if showTextFind {
+                        SearchField(prompt: "Find in text…", text: $textFindQuery)
+                            .frame(maxWidth: 260)
+                            .onSubmit { scrollSync.findText(textFindQuery, forward: true) }
+                        Button { scrollSync.findText(textFindQuery, forward: false) } label: {
+                            Image(systemName: "chevron.up")
+                        }
+                        .buttonStyle(ActionButtonStyle())
+                        .disabled(textFindQuery.isEmpty)
+                        .help("Previous match")
+                        Button { scrollSync.findText(textFindQuery, forward: true) } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .buttonStyle(ActionButtonStyle())
+                        .disabled(textFindQuery.isEmpty)
+                        .help("Next match")
+                    }
+                    if showJumpToLine {
+                        TextField("Line #", text: $jumpLineText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
+                            .onSubmit(submitJumpToLine)
+                        Button("Go", action: submitJumpToLine)
+                            .buttonStyle(ActionButtonStyle())
+                    }
+                    Spacer()
+                    Button {
+                        showTextFind = false
+                        showJumpToLine = false
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(ActionButtonStyle())
+                    .keyboardShortcut(.escape, modifiers: [])
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(0.6)))
+            }
 
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -1106,6 +1173,16 @@ struct ContentView: View {
             .frame(maxHeight: .infinity)
         }
         .padding(24)
+        .onAppear { syncTextMenuActions() }
+        .onChange(of: canCopyTextForAI) { syncTextMenuActions() }
+        .onDisappear { MenuActions.shared.textActions = nil }
+        .onReceive(NotificationCenter.default.publisher(for: .ghostPasteToggleFind)) { _ in
+            showTextFind.toggle()
+            if !showTextFind { textFindQuery = "" }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .ghostPasteToggleJumpToLine)) { _ in
+            showJumpToLine.toggle()
+        }
         .frame(minWidth: 1220, minHeight: 780)
         .background(Theme.background)
         .tint(Theme.blue)
@@ -1189,10 +1266,14 @@ struct ContentView: View {
     private func mappingsForMode(_ targetMode: WorkspaceMode) -> [UnmaskMapping] {
         switch targetMode {
         case .image:
-            session.syncCurrentSlotFromSession()
-            let allBoxes = session.projectImages.isEmpty
-                ? session.boxes
-                : session.projectImages.flatMap(\.boxes)
+            let allBoxes: [RedactionBox]
+            if session.projectImages.isEmpty {
+                allBoxes = session.boxes
+            } else {
+                allBoxes = session.projectImages.enumerated().flatMap { idx, slot in
+                    idx == session.activeProjectImageIndex ? session.boxes : slot.boxes
+                }
+            }
             let labels = RedactionBox.placeholderLabels(
                 for: allBoxes,
                 reservedPlaceholders: session.reservedPlaceholders,
@@ -1688,6 +1769,13 @@ struct ContentView: View {
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func submitJumpToLine() {
+        if let line = Int(jumpLineText.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            scrollSync.jumpToLine(line)
+        }
+        showJumpToLine = false
     }
 
     private func openTextWindow() {

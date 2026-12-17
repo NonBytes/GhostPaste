@@ -349,3 +349,37 @@ import Testing
     #expect(MaskablePreviewText.collapsedLinePadding(original: "line1\r\nline2\r\nline3", rendered: "[SECRET_1]") == "\n\n")
     #expect(MaskablePreviewText.collapsedLinePadding(original: "singleLine", rendered: "[SECRET_1]") == "")
 }
+
+@Test func thaiNationalIDChecksumDistinguishesValidIDFromGenericNumber() {
+    let validResult = Masker.mask("ID: 1-1017-00203-45-0", custom: "")
+    #expect(validResult.counts["ID"] == 1)
+    #expect(validResult.text == "ID: [ID_1]")
+
+    let invalidResult = Masker.mask("TXN: 1-1017-00203-45-9", custom: "")
+    #expect(invalidResult.counts["ID"] == nil)
+    #expect(invalidResult.counts["NUMBER"] == 1)
+    #expect(invalidResult.text == "TXN: [NUMBER_1]")
+}
+
+@Test func jsonYamlSqlSecretMaskingPreservesQuotesAndKeys() {
+    let json = #"{"db_password": "s3cr3tValue", "host": "ok"}"#
+    let jsonResult = Masker.mask(json, custom: "")
+    #expect(jsonResult.text == #"{"db_password": "[SECRET_1]", "host": "ok"}"#)
+
+    let sql = "UPDATE users SET password = 'sqlSecret99' WHERE id = 1;"
+    let sqlResult = Masker.mask(sql, custom: "")
+    #expect(sqlResult.text == "UPDATE users SET password = '[SECRET_1]' WHERE id = 1;")
+}
+
+@Test func unresolvedPlaceholdersIgnoresINISectionsAndFindsUnknownTokens() {
+    let text = "[SECURITY]\nDB=[SECRET_1]\nHOST=[IP_2]\nIP=[IP_2]"
+    #expect(Masker.unresolvedPlaceholders(in: text) == ["[SECRET_1]", "[IP_2]"])
+}
+
+@Test func jumpToLineRangeFindsExactUTF16LineBounds() {
+    let text = "first\nsecond line\nthird"
+    let second = ScrollSyncCoordinator.lineRange(forOneBasedLine: 2, in: text)
+    #expect((text as NSString).substring(with: second) == "second line")
+    let clamped = ScrollSyncCoordinator.lineRange(forOneBasedLine: 99, in: text)
+    #expect((text as NSString).substring(with: clamped) == "third")
+}

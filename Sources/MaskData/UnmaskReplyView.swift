@@ -92,6 +92,16 @@ struct UnmaskReplyView: View {
                 Text("Restored output").font(.headline)
                 Spacer()
                 if !replyInput.isEmpty {
+                    let unresolved = Masker.unresolvedPlaceholders(in: result.text)
+                    if !unresolved.isEmpty {
+                        Label("\(unresolved.count) unresolved", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Color.orange.opacity(0.14), in: Capsule())
+                            .help("Unresolved placeholders: \(unresolved.joined(separator: ", "))")
+                    }
                     let restored = result.restoredCount
                     Text(restored > 0 ? "\(restored) restored" : "0 matched")
                         .font(.caption.weight(.semibold))
@@ -131,6 +141,17 @@ struct UnmaskReplyView: View {
                 part.backgroundColor = NSColor(Theme.blue).withAlphaComponent(0.14)
                 part.foregroundColor = NSColor(Theme.blue)
                 part.font = .system(size: 13, weight: .semibold, design: .monospaced)
+            } else {
+                for token in Masker.unresolvedPlaceholders(in: segment.text) {
+                    var searchStart = part.startIndex
+                    while searchStart < part.endIndex,
+                          let found = part[searchStart..<part.endIndex].range(of: token) {
+                        part[found].backgroundColor = NSColor.systemOrange.withAlphaComponent(0.18)
+                        part[found].foregroundColor = NSColor.systemOrange
+                        part[found].font = .system(size: 13, weight: .semibold, design: .monospaced)
+                        searchStart = found.upperBound
+                    }
+                }
             }
             combined.append(part)
         }
