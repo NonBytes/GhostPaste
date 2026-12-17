@@ -1086,7 +1086,7 @@ struct ContentView: View {
                     .disabled(source.isEmpty || !masking.isCurrent(maskInput))
                 Button(copied ? "Copied" : "Copy for AI", systemImage: copied ? "checkmark" : "doc.on.doc", action: copyTextForAI)
                 .buttonStyle(ActionButtonStyle(primary: true))
-                .keyboardShortcut("c")
+                .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(source.isEmpty || !masking.isCurrent(maskInput))
                 }
             }

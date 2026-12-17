@@ -263,7 +263,7 @@ struct UnmaskReplyView: View {
                     copied = true
                 }
                 .buttonStyle(ActionButtonStyle(primary: true))
-                .keyboardShortcut("c")
+                .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(result.text.isEmpty)
             }
         }
