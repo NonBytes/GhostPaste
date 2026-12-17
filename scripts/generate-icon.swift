@@ -19,137 +19,223 @@ NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: false)
 NSColor.clear.setFill()
 NSRect(x: 0, y: 0, width: size, height: size).fill()
 
-// 1. Stealth indigo squircle tile (#574AF0 top-left -> #1C174F bottom-right)
-let tile = NSBezierPath(roundedRect: NSRect(x: 72, y: 72, width: 880, height: 880), xRadius: 205, yRadius: 205)
+// 1. Deep obsidian-indigo squircle tile
+let tileRect = NSRect(x: 72, y: 72, width: 880, height: 880)
+let tile = NSBezierPath(roundedRect: tileRect, xRadius: 205, yRadius: 205)
+
 NSGraphicsContext.saveGraphicsState()
 tile.addClip()
-NSGradient(
-    starting: NSColor(srgbRed: 0.341, green: 0.290, blue: 0.941, alpha: 1),
-    ending: NSColor(srgbRed: 0.110, green: 0.090, blue: 0.310, alpha: 1)
-)!.draw(in: tile.bounds, angle: -55)
 
-// Faint radial violet bloom behind the ghost's head
-let bloom = NSGradient(
+NSGradient(
+    starting: NSColor(srgbRed: 0.165, green: 0.122, blue: 0.480, alpha: 1),
+    ending: NSColor(srgbRed: 0.031, green: 0.024, blue: 0.086, alpha: 1)
+)!.draw(in: tileRect, angle: -52)
+
+// Intense electric-indigo backlight behind phantom
+let backlight = NSGradient(
     colors: [
-        NSColor(srgbRed: 0.431, green: 0.384, blue: 1.0, alpha: 0.24),
-        NSColor(srgbRed: 0.431, green: 0.384, blue: 1.0, alpha: 0.0)
+        NSColor(srgbRed: 0.46, green: 0.38, blue: 1.0, alpha: 0.46),
+        NSColor(srgbRed: 0.34, green: 0.25, blue: 0.94, alpha: 0.16),
+        NSColor(srgbRed: 0.08, green: 0.06, blue: 0.24, alpha: 0.0)
     ]
 )!
-bloom.draw(fromCenter: NSPoint(x: 512, y: 610), radius: 0, toCenter: NSPoint(x: 512, y: 610), radius: 360, options: [])
+backlight.draw(
+    fromCenter: NSPoint(x: 512, y: 545),
+    radius: 0,
+    toCenter: NSPoint(x: 512, y: 545),
+    radius: 410,
+    options: []
+)
+
+// Inner rim highlight on tile
+NSColor(srgbRed: 0.56, green: 0.49, blue: 1.0, alpha: 0.34).setStroke()
+tile.lineWidth = 4
+tile.stroke()
 NSGraphicsContext.restoreGraphicsState()
 
-// 2. Cusp-free 3-scallop ghost path
-func ghostPath(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> NSBezierPath {
-    let p = NSBezierPath()
-    let left = x, right = x + width, midX = x + width / 2
-    let troughY = y, peakY = y + height * 0.11, domeTop = y + height
-    let shoulderY = domeTop - width * 0.5
-    let step = width / 6, h = step * 0.5
+// 2. Sleek hooded phantom silhouette (fluid gothic arch + curved wisp tails)
+let phantom = NSBezierPath()
+phantom.move(to: NSPoint(x: 512, y: 822))
+phantom.curve(
+    to: NSPoint(x: 282, y: 585),
+    controlPoint1: NSPoint(x: 410, y: 812),
+    controlPoint2: NSPoint(x: 292, y: 710)
+)
+phantom.curve(
+    to: NSPoint(x: 294, y: 235),
+    controlPoint1: NSPoint(x: 278, y: 440),
+    controlPoint2: NSPoint(x: 284, y: 310)
+)
+// 3 fluid tapered wisp tails
+phantom.curve(
+    to: NSPoint(x: 376, y: 298),
+    controlPoint1: NSPoint(x: 320, y: 240),
+    controlPoint2: NSPoint(x: 348, y: 298)
+)
+phantom.curve(
+    to: NSPoint(x: 512, y: 206),
+    controlPoint1: NSPoint(x: 412, y: 298),
+    controlPoint2: NSPoint(x: 458, y: 206)
+)
+phantom.curve(
+    to: NSPoint(x: 648, y: 298),
+    controlPoint1: NSPoint(x: 566, y: 206),
+    controlPoint2: NSPoint(x: 612, y: 298)
+)
+phantom.curve(
+    to: NSPoint(x: 730, y: 235),
+    controlPoint1: NSPoint(x: 676, y: 298),
+    controlPoint2: NSPoint(x: 704, y: 240)
+)
+phantom.curve(
+    to: NSPoint(x: 742, y: 585),
+    controlPoint1: NSPoint(x: 740, y: 310),
+    controlPoint2: NSPoint(x: 746, y: 440)
+)
+phantom.curve(
+    to: NSPoint(x: 512, y: 822),
+    controlPoint1: NSPoint(x: 732, y: 710),
+    controlPoint2: NSPoint(x: 614, y: 812)
+)
+phantom.close()
 
-    p.move(to: NSPoint(x: left, y: peakY))
-    p.line(to: NSPoint(x: left, y: shoulderY))
-    p.curve(
-        to: NSPoint(x: midX, y: domeTop),
-        controlPoint1: NSPoint(x: left, y: domeTop - width * 0.22),
-        controlPoint2: NSPoint(x: midX - width * 0.28, y: domeTop)
-    )
-    p.curve(
-        to: NSPoint(x: right, y: shoulderY),
-        controlPoint1: NSPoint(x: midX + width * 0.28, y: domeTop),
-        controlPoint2: NSPoint(x: right, y: domeTop - width * 0.22)
-    )
-    p.line(to: NSPoint(x: right, y: peakY))
-    p.curve(
-        to: NSPoint(x: left + 5 * step, y: troughY),
-        controlPoint1: NSPoint(x: right, y: troughY),
-        controlPoint2: NSPoint(x: left + 5.5 * step, y: troughY)
-    )
-
-    let nodes: [(Int, CGFloat)] = [(4, peakY), (3, troughY), (2, peakY), (1, troughY)]
-    var prevX = left + 5 * step, prevY = troughY
-    for (i, ty) in nodes {
-        let tx = left + CGFloat(i) * step
-        p.curve(
-            to: NSPoint(x: tx, y: ty),
-            controlPoint1: NSPoint(x: prevX - h, y: prevY),
-            controlPoint2: NSPoint(x: tx + h, y: ty)
-        )
-        prevX = tx
-        prevY = ty
-    }
-    p.curve(
-        to: NSPoint(x: left, y: peakY),
-        controlPoint1: NSPoint(x: left + 0.5 * step, y: troughY),
-        controlPoint2: NSPoint(x: left, y: troughY)
-    )
-    p.close()
-    return p
-}
-
-let ghost = ghostPath(x: 292, y: 248, width: 440, height: 520)
-
-// Pass A: Soft contact shadow beneath ghost
+// Phantom drop shadow
 NSGraphicsContext.saveGraphicsState()
-let ghostShadow = NSShadow()
-ghostShadow.shadowColor = NSColor(srgbRed: 0.05, green: 0.03, blue: 0.18, alpha: 0.34)
-ghostShadow.shadowBlurRadius = 32
-ghostShadow.shadowOffset = NSSize(width: 0, height: -16)
-ghostShadow.set()
-NSColor.white.setFill()
-ghost.fill()
+let phantomShadow = NSShadow()
+phantomShadow.shadowColor = NSColor(srgbRed: 0.02, green: 0.01, blue: 0.08, alpha: 0.78)
+phantomShadow.shadowBlurRadius = 38
+phantomShadow.shadowOffset = NSSize(width: 0, height: -18)
+phantomShadow.set()
+NSColor.black.setFill()
+phantom.fill()
 NSGraphicsContext.restoreGraphicsState()
 
-// Pass B: Ghost gradient (#FFFFFF -> #E5E2F7) + inner rim light
+// Phantom metallic platinum-to-indigo cloak gradient
 NSGraphicsContext.saveGraphicsState()
-ghost.addClip()
+phantom.addClip()
 NSGradient(
-    starting: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1),
-    ending: NSColor(srgbRed: 0.898, green: 0.886, blue: 0.969, alpha: 1)
-)!.draw(in: ghost.bounds, angle: -90)
-NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.70).setStroke()
-ghost.lineWidth = 4
-ghost.stroke()
+    colors: [
+        NSColor(srgbRed: 0.99, green: 0.99, blue: 1.0, alpha: 1),
+        NSColor(srgbRed: 0.83, green: 0.80, blue: 0.97, alpha: 1),
+        NSColor(srgbRed: 0.42, green: 0.37, blue: 0.73, alpha: 1)
+    ]
+)!.draw(in: phantom.bounds, angle: -90)
+
+// Sharp inner cloak edge highlight
+NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.82).setStroke()
+phantom.lineWidth = 4
+phantom.stroke()
 NSGraphicsContext.restoreGraphicsState()
 
-// 3. Overhanging obsidian-indigo censor bar (520x92, overhangs ghost by 40pt per side)
-let barRect = NSRect(x: 252, y: 500, width: 520, height: 92)
-let bar = NSBezierPath(roundedRect: barRect, xRadius: 28, yRadius: 28)
+// Smooth curved dark recessed hood void
+let hoodVoid = NSBezierPath()
+hoodVoid.move(to: NSPoint(x: 512, y: 754))
+hoodVoid.curve(
+    to: NSPoint(x: 344, y: 565),
+    controlPoint1: NSPoint(x: 425, y: 735),
+    controlPoint2: NSPoint(x: 346, y: 655)
+)
+hoodVoid.curve(
+    to: NSPoint(x: 512, y: 405),
+    controlPoint1: NSPoint(x: 342, y: 470),
+    controlPoint2: NSPoint(x: 432, y: 412)
+)
+hoodVoid.curve(
+    to: NSPoint(x: 680, y: 565),
+    controlPoint1: NSPoint(x: 592, y: 412),
+    controlPoint2: NSPoint(x: 682, y: 470)
+)
+hoodVoid.curve(
+    to: NSPoint(x: 512, y: 754),
+    controlPoint1: NSPoint(x: 678, y: 655),
+    controlPoint2: NSPoint(x: 599, y: 735)
+)
+hoodVoid.close()
 
-// Bar drop shadow onto ghost
 NSGraphicsContext.saveGraphicsState()
-let barShadow = NSShadow()
-barShadow.shadowColor = NSColor(srgbRed: 0.04, green: 0.02, blue: 0.14, alpha: 0.42)
-barShadow.shadowBlurRadius = 22
-barShadow.shadowOffset = NSSize(width: 0, height: -10)
-barShadow.set()
-NSColor(srgbRed: 0.10, green: 0.08, blue: 0.25, alpha: 1).setFill()
-bar.fill()
-NSGraphicsContext.restoreGraphicsState()
-
-// Bar obsidian gradient + top specular rim
-NSGraphicsContext.saveGraphicsState()
-bar.addClip()
+hoodVoid.addClip()
 NSGradient(
-    starting: NSColor(srgbRed: 0.169, green: 0.141, blue: 0.388, alpha: 1),
-    ending: NSColor(srgbRed: 0.063, green: 0.051, blue: 0.161, alpha: 1)
-)!.draw(in: barRect, angle: -90)
-NSColor(srgbRed: 0.616, green: 0.580, blue: 1.0, alpha: 0.38).setStroke()
-bar.lineWidth = 4
-bar.stroke()
+    starting: NSColor(srgbRed: 0.035, green: 0.025, blue: 0.105, alpha: 1),
+    ending: NSColor(srgbRed: 0.110, green: 0.085, blue: 0.265, alpha: 1)
+)!.draw(in: hoodVoid.bounds, angle: -90)
 NSGraphicsContext.restoreGraphicsState()
 
-// 4. Two bold glowing redaction slugs (survive down to 48px)
-let slugGrad = NSGradient(
-    starting: NSColor(srgbRed: 0.780, green: 0.761, blue: 1.0, alpha: 1),
-    ending: NSColor(srgbRed: 0.557, green: 0.522, blue: 1.0, alpha: 1)
+// 3. Overhanging sleek obsidian censor visor (smooth rounded-edge bar)
+let visorRect = NSRect(x: 230, y: 494, width: 564, height: 94)
+let visor = NSBezierPath(roundedRect: visorRect, xRadius: 24, yRadius: 24)
+
+// Visor drop shadow
+NSGraphicsContext.saveGraphicsState()
+let visorShadow = NSShadow()
+visorShadow.shadowColor = NSColor(srgbRed: 0.01, green: 0.01, blue: 0.05, alpha: 0.82)
+visorShadow.shadowBlurRadius = 26
+visorShadow.shadowOffset = NSSize(width: 0, height: -14)
+visorShadow.set()
+NSColor(srgbRed: 0.04, green: 0.03, blue: 0.10, alpha: 1).setFill()
+visor.fill()
+NSGraphicsContext.restoreGraphicsState()
+
+// Visor obsidian gradient + neon-indigo bevel
+NSGraphicsContext.saveGraphicsState()
+visor.addClip()
+NSGradient(
+    starting: NSColor(srgbRed: 0.145, green: 0.118, blue: 0.310, alpha: 1),
+    ending: NSColor(srgbRed: 0.027, green: 0.020, blue: 0.071, alpha: 1)
+)!.draw(in: visorRect, angle: -90)
+NSColor(srgbRed: 0.62, green: 0.57, blue: 1.0, alpha: 0.80).setStroke()
+visor.lineWidth = 4.5
+visor.stroke()
+NSGraphicsContext.restoreGraphicsState()
+
+// 4. Fierce slanted glowing eye-slits
+let leftEye = NSBezierPath()
+leftEye.move(to: NSPoint(x: 338, y: 561))
+leftEye.curve(
+    to: NSPoint(x: 472, y: 536),
+    controlPoint1: NSPoint(x: 385, y: 554),
+    controlPoint2: NSPoint(x: 435, y: 544)
+)
+leftEye.line(to: NSPoint(x: 462, y: 515))
+leftEye.curve(
+    to: NSPoint(x: 356, y: 527),
+    controlPoint1: NSPoint(x: 424, y: 519),
+    controlPoint2: NSPoint(x: 386, y: 523)
+)
+leftEye.close()
+
+let rightEye = NSBezierPath()
+rightEye.move(to: NSPoint(x: 686, y: 561))
+rightEye.curve(
+    to: NSPoint(x: 552, y: 536),
+    controlPoint1: NSPoint(x: 639, y: 554),
+    controlPoint2: NSPoint(x: 589, y: 544)
+)
+rightEye.line(to: NSPoint(x: 562, y: 515))
+rightEye.curve(
+    to: NSPoint(x: 668, y: 527),
+    controlPoint1: NSPoint(x: 600, y: 519),
+    controlPoint2: NSPoint(x: 638, y: 523)
+)
+rightEye.close()
+
+NSGraphicsContext.saveGraphicsState()
+let eyeGlow = NSShadow()
+eyeGlow.shadowColor = NSColor(srgbRed: 0.56, green: 0.48, blue: 1.0, alpha: 1.0)
+eyeGlow.shadowBlurRadius = 24
+eyeGlow.shadowOffset = .zero
+eyeGlow.set()
+
+let eyeGrad = NSGradient(
+    starting: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1),
+    ending: NSColor(srgbRed: 0.68, green: 0.62, blue: 1.0, alpha: 1)
 )!
-let slug1 = NSBezierPath(roundedRect: NSRect(x: 362, y: 528, width: 190, height: 36), xRadius: 18, yRadius: 18)
-let slug2 = NSBezierPath(roundedRect: NSRect(x: 574, y: 528, width: 88, height: 36), xRadius: 18, yRadius: 18)
-slugGrad.draw(in: slug1, angle: 0)
-slugGrad.draw(in: slug2, angle: 0)
+eyeGrad.draw(in: leftEye, angle: -90)
+eyeGrad.draw(in: rightEye, angle: -90)
+NSGraphicsContext.restoreGraphicsState()
 
 NSGraphicsContext.restoreGraphicsState()
 
-let cgImage = cg.makeImage()!
-let rep = NSBitmapImageRep(cgImage: cgImage)
-try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: output))
+let rep = NSBitmapImageRep(cgImage: cg.makeImage()!)
+let png = rep.representation(using: .png, properties: [:])!
+try png.write(to: URL(fileURLWithPath: output))
+print("Generated \(output) (\(size)x\(size))")
