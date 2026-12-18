@@ -364,6 +364,57 @@ final class AppPreferences {
     }
 }
 
+@MainActor
+private final class PasswordAccessoryView: NSView {
+    private let secureField: NSSecureTextField
+    private let plainField: NSTextField
+    private let toggleButton: NSButton
+    private var revealed = false
+
+    var activeField: NSTextField { revealed ? plainField : secureField }
+    var password: String { activeField.stringValue }
+
+    init(placeholder: String) {
+        let fieldRect = NSRect(x: 0, y: 0, width: 228, height: 24)
+        self.secureField = NSSecureTextField(frame: fieldRect)
+        self.plainField = NSTextField(frame: fieldRect)
+        self.toggleButton = NSButton(frame: NSRect(x: 234, y: 0, width: 26, height: 24))
+        super.init(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+
+        secureField.placeholderString = placeholder
+        plainField.placeholderString = placeholder
+        plainField.isHidden = true
+
+        toggleButton.bezelStyle = .inline
+        toggleButton.isBordered = false
+        toggleButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "Show password")
+        toggleButton.target = self
+        toggleButton.action = #selector(toggleVisibility)
+        toggleButton.toolTip = "Show or hide password"
+
+        addSubview(secureField)
+        addSubview(plainField)
+        addSubview(toggleButton)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func toggleVisibility() {
+        let currentText = activeField.stringValue
+        revealed.toggle()
+        secureField.stringValue = currentText
+        plainField.stringValue = currentText
+        secureField.isHidden = revealed
+        plainField.isHidden = !revealed
+        toggleButton.image = NSImage(
+            systemSymbolName: revealed ? "eye.slash" : "eye",
+            accessibilityDescription: revealed ? "Hide password" : "Show password"
+        )
+        window?.makeFirstResponder(activeField)
+    }
+}
+
 extension Notification.Name {
     static let redactLensOpenFiles = Notification.Name("redactLensOpenFiles")
     static let ghostPasteToggleFind = Notification.Name("ghostPasteToggleFind")
@@ -1581,12 +1632,11 @@ struct ContentView: View {
         alert.informativeText = "Enter a password to encrypt this .ghostpaste file with AES-GCM, or leave empty to remove encryption."
         alert.addButton(withTitle: "Save Password")
         alert.addButton(withTitle: "Cancel")
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.placeholderString = "Password (optional)"
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
+        let accessory = PasswordAccessoryView(placeholder: "Password (optional)")
+        alert.accessoryView = accessory
+        alert.window.initialFirstResponder = accessory.activeField
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let entered = field.stringValue
+        let entered = accessory.password
         projects.activeProjectPassword = entered.isEmpty ? nil : entered
         projects.activeProjectIsEncrypted = !entered.isEmpty
         if projects.activeProjectURL != nil {
@@ -1602,11 +1652,11 @@ struct ContentView: View {
         alert.informativeText = message
         alert.addButton(withTitle: "Unlock")
         alert.addButton(withTitle: "Cancel")
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
+        let accessory = PasswordAccessoryView(placeholder: "Password")
+        alert.accessoryView = accessory
+        alert.window.initialFirstResponder = accessory.activeField
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        return field.stringValue
+        return accessory.password
     }
 
     private func openTextFile() {
