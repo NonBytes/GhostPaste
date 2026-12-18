@@ -1,4 +1,5 @@
 import AppKit
+import CommonCrypto
 import CoreGraphics
 import CryptoKit
 import Foundation
@@ -135,7 +136,7 @@ enum ProjectStore {
     private static let compressedMagic = Data("GPZ1".utf8)
     private static let encryptedMagic = Data("GPZ2".utf8)
     private static let saltLength = 16
-    private static let keyStretchRounds = 50_000
+    private static let pbkdf2Rounds: UInt32 = 100_000
     private static let recentsKey = "recentGhostPasteProjects"
 
     static func save(_ project: GhostPasteProject, to url: URL, password: String? = nil) throws {
@@ -175,7 +176,7 @@ enum ProjectStore {
         let status = SecRandomCopyBytes(kSecRandomDefault, saltLength, &saltBytes)
         guard status == errSecSuccess else { throw ProjectStoreError.corruptedFile }
         let salt = Data(saltBytes)
-        let key = deriveKey(password: password, salt: salt)
+        let key = try deriveKey(password: password, salt: salt)
         let sealed = try AES.GCM.seal(payload, using: key)
         guard let combined = sealed.combined else { throw ProjectStoreError.corruptedFile }
         return encryptedMagic + salt + combined
@@ -195,7 +196,7 @@ enum ProjectStore {
             let saltEnd = saltStart + saltLength
             let salt = data.subdata(in: saltStart..<saltEnd)
             let sealedData = data.subdata(in: saltEnd..<data.count)
-            let key = deriveKey(password: password, salt: salt)
+            let key = try deriveKey(password: password, salt: salt)
             do {
                 let box = try AES.GCM.SealedBox(combined: sealedData)
                 innerData = try AES.GCM.open(box, using: key)
@@ -218,12 +219,26 @@ enum ProjectStore {
         return try decoder.decode(GhostPasteProject.self, from: jsonData)
     }
 
-    private static func deriveKey(password: String, salt: Data) -> SymmetricKey {
-        var digest = Data(SHA256.hash(data: Data(password.utf8) + salt))
-        for _ in 0..<keyStretchRounds {
-            digest = Data(SHA256.hash(data: digest + salt))
+    private static func deriveKey(password: String, salt: Data) throws -> SymmetricKey {
+        let passwordData = Data(password.utf8)
+        var derived = [UInt8](repeating: 0, count: kCCKeySizeAES256)
+        let status = passwordData.withUnsafeBytes { passwordBytes in
+            salt.withUnsafeBytes { saltBytes in
+                CCKeyDerivationPBKDF(
+                    CCPBKDFAlgorithm(kCCPBKDF2),
+                    passwordBytes.bindMemory(to: Int8.self).baseAddress,
+                    passwordData.count,
+                    saltBytes.bindMemory(to: UInt8.self).baseAddress,
+                    salt.count,
+                    CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                    pbkdf2Rounds,
+                    &derived,
+                    kCCKeySizeAES256
+                )
+            }
         }
-        return SymmetricKey(data: digest)
+        guard status == kCCSuccess else { throw ProjectStoreError.corruptedFile }
+        return SymmetricKey(data: derived)
     }
 
     static func loadRecents(defaults: UserDefaults = .standard) -> [RecentProject] {
