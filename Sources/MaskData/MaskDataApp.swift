@@ -422,6 +422,24 @@ private final class PasswordAccessoryView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    static func makeSavePanelAccessory(initialPassword: String) -> (container: NSView, input: PasswordAccessoryView) {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 392, height: 42))
+        let label = NSTextField(labelWithString: "Password (optional):")
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        label.frame = NSRect(x: 12, y: 12, width: 130, height: 18)
+
+        let input = PasswordAccessoryView(
+            placeholder: "Leave empty for no encryption",
+            initialPassword: initialPassword,
+            width: 236
+        )
+        input.frame = NSRect(x: 144, y: 9, width: 236, height: 24)
+        container.addSubview(label)
+        container.addSubview(input)
+        return (container, input)
+    }
+
     private func setRevealed(_ show: Bool) {
         guard show != revealed else { return }
         let currentText = activeField.stringValue
@@ -986,7 +1004,7 @@ struct ContentView: View {
     }
 
     private func handleIncomingURLs(_ urls: [URL]) -> Bool {
-        if let projectURL = urls.first(where: { $0.pathExtension == "ghostpaste" }) {
+        if let projectURL = urls.first(where: { $0.pathExtension.lowercased() == "ghostpaste" }) {
             openProjectFile(at: projectURL)
             return true
         }
@@ -1587,24 +1605,14 @@ struct ContentView: View {
             panel.directoryURL = currentURL.deletingLastPathComponent()
         }
 
-        let accessoryContainer = NSView(frame: NSRect(x: 0, y: 0, width: 392, height: 42))
-        let passwordLabel = NSTextField(labelWithString: "Password (optional):")
-        passwordLabel.font = .systemFont(ofSize: 12, weight: .medium)
-        passwordLabel.textColor = .secondaryLabelColor
-        passwordLabel.frame = NSRect(x: 12, y: 12, width: 130, height: 18)
-        let passwordInput = PasswordAccessoryView(
-            placeholder: "Leave empty for no encryption",
-            initialPassword: projects.activeProjectPassword ?? "",
-            width: 236
+        let saveAccessory = PasswordAccessoryView.makeSavePanelAccessory(
+            initialPassword: projects.activeProjectPassword ?? ""
         )
-        passwordInput.frame = NSRect(x: 144, y: 9, width: 236, height: 24)
-        accessoryContainer.addSubview(passwordLabel)
-        accessoryContainer.addSubview(passwordInput)
-        panel.accessoryView = accessoryContainer
+        panel.accessoryView = saveAccessory.container
 
         guard panel.runModal() == .OK, let url = panel.url else { return false }
 
-        let enteredPassword = passwordInput.password
+        let enteredPassword = saveAccessory.input.password
         projects.activeProjectPassword = enteredPassword.isEmpty ? nil : enteredPassword
 
         let targetName = url.deletingPathExtension().lastPathComponent
