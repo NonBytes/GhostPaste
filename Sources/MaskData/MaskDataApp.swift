@@ -125,14 +125,19 @@ final class AppPreferences {
             UserDefaults.standard.set(localAIAssist, forKey: "localAIAssist")
         }
     }
+    private static var canManageLoginItem: Bool {
+        Bundle.main.bundleURL.pathExtension == "app"
+            && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+    }
+
     var launchAtLogin: Bool {
         didSet {
             UserDefaults.standard.set(launchAtLogin, forKey: "launchAtLogin")
             if launchAtLogin {
-                try? SMAppService.mainApp.register()
+                if Self.canManageLoginItem { try? SMAppService.mainApp.register() }
                 if !hideDockIcon { hideDockIcon = true }
             } else {
-                try? SMAppService.mainApp.unregister()
+                if Self.canManageLoginItem { try? SMAppService.mainApp.unregister() }
             }
         }
     }
