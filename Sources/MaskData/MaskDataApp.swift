@@ -475,6 +475,7 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     @MainActor static var pendingURLs: [URL] = []
     @MainActor static var allowQuit = false
     @MainActor static var hideDockWhenClosed = false
+    @MainActor static var hasFittedInitialWindow = false
     @MainActor static var confirmSaveIfDirty: () -> Bool = { true }
 
     @MainActor static func consumePendingURLs() -> [URL] {
@@ -516,6 +517,14 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         guard let delegate = NSApplication.shared.delegate as? NSWindowDelegate else { return }
         for window in NSApplication.shared.windows where window.canBecomeMain && window.title == "GhostPaste" {
             window.delegate = delegate
+            if !hasFittedInitialWindow, let screen = window.screen ?? NSScreen.main {
+                hasFittedInitialWindow = true
+                let targetFrame = screen.visibleFrame
+                window.setFrame(targetFrame, display: true)
+                DispatchQueue.main.async {
+                    window.setFrame(targetFrame, display: true)
+                }
+            }
         }
     }
 
