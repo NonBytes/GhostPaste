@@ -365,21 +365,39 @@ final class AppPreferences {
 }
 
 @MainActor
+private final class HoldEyeButton: NSButton {
+    var onHoldChanged: ((Bool) -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        isHighlighted = true
+        onHoldChanged?(true)
+        while let nextEvent = window?.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if nextEvent.type == .leftMouseUp {
+                break
+            }
+        }
+        isHighlighted = false
+        onHoldChanged?(false)
+    }
+}
+
+@MainActor
 private final class PasswordAccessoryView: NSView {
     private let secureField: NSSecureTextField
     private let plainField: NSTextField
-    private let toggleButton: NSButton
+    private let toggleButton: HoldEyeButton
     private var revealed = false
+    private var savedSelection: NSRange?
 
     var activeField: NSTextField { revealed ? plainField : secureField }
     var password: String { activeField.stringValue }
 
     init(placeholder: String) {
-        let fieldRect = NSRect(x: 0, y: 0, width: 228, height: 24)
+        let fieldRect = NSRect(x: 0, y: 0, width: 260, height: 24)
         self.secureField = NSSecureTextField(frame: fieldRect)
         self.plainField = NSTextField(frame: fieldRect)
-        self.toggleButton = NSButton(frame: NSRect(x: 234, y: 0, width: 26, height: 24))
-        super.init(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        self.toggleButton = HoldEyeButton(frame: NSRect(x: 232, y: 2, width: 22, height: 20))
+        super.init(frame: fieldRect)
 
         secureField.placeholderString = placeholder
         plainField.placeholderString = placeholder
@@ -387,10 +405,12 @@ private final class PasswordAccessoryView: NSView {
 
         toggleButton.bezelStyle = .inline
         toggleButton.isBordered = false
-        toggleButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "Show password")
-        toggleButton.target = self
-        toggleButton.action = #selector(toggleVisibility)
-        toggleButton.toolTip = "Show or hide password"
+        toggleButton.contentTintColor = .secondaryLabelColor
+        toggleButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "Hold to show password")
+        toggleButton.toolTip = "Hold to show password"
+        toggleButton.onHoldChanged = { [weak self] isHeld in
+            self?.setRevealed(isHeld)
+        }
 
         addSubview(secureField)
         addSubview(plainField)
@@ -400,18 +420,28 @@ private final class PasswordAccessoryView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func toggleVisibility() {
+    private func setRevealed(_ show: Bool) {
+        guard show != revealed else { return }
         let currentText = activeField.stringValue
-        revealed.toggle()
+        if show {
+            savedSelection = secureField.currentEditor()?.selectedRange
+        }
+        revealed = show
         secureField.stringValue = currentText
         plainField.stringValue = currentText
-        secureField.isHidden = revealed
-        plainField.isHidden = !revealed
+        secureField.isHidden = show
+        plainField.isHidden = !show
+        toggleButton.contentTintColor = show ? .labelColor : .secondaryLabelColor
         toggleButton.image = NSImage(
-            systemSymbolName: revealed ? "eye.slash" : "eye",
-            accessibilityDescription: revealed ? "Hide password" : "Show password"
+            systemSymbolName: show ? "eye.slash" : "eye",
+            accessibilityDescription: show ? "Showing password" : "Hold to show password"
         )
-        window?.makeFirstResponder(activeField)
+        if !show {
+            window?.makeFirstResponder(secureField)
+            if let savedSelection {
+                secureField.currentEditor()?.selectedRange = savedSelection
+            }
+        }
     }
 }
 
