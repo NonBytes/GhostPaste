@@ -568,8 +568,15 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     func application(_ application: NSApplication, open urls: [URL]) {
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }
-        Task { @MainActor in
+        MainActor.assumeIsolated {
             Self.pendingURLs.append(contentsOf: files)
+            if Self.hideDockWhenClosed {
+                NSApplication.shared.setActivationPolicy(.regular)
+            }
+            for window in NSApplication.shared.windows where window.canBecomeMain && window.title == "GhostPaste" {
+                window.makeKeyAndOrderFront(nil)
+            }
+            NSApplication.shared.activate(ignoringOtherApps: true)
             NotificationCenter.default.post(name: .redactLensOpenFiles, object: nil)
         }
     }
@@ -584,7 +591,7 @@ struct RedactLensApp: App {
     @State private var projects = ProjectCoordinator()
 
     var body: some Scene {
-        WindowGroup("GhostPaste", id: "main") {
+        Window("GhostPaste", id: "main") {
             AppRootView(updater: updater, prefs: prefs)
                 .environment(projects)
                 .preferredColorScheme(.light)
@@ -890,20 +897,6 @@ struct ContentView: View {
             let files = RedactLensAppDelegate.consumePendingURLs()
             if handleIncomingURLs(files) {
                 NSApplication.shared.activate(ignoringOtherApps: true)
-            }
-        }
-        .onOpenURL { url in
-            guard url.isFileURL else { return }
-            let wasEmpty = RedactLensAppDelegate.pendingURLs.isEmpty
-            RedactLensAppDelegate.pendingURLs.append(url)
-            if wasEmpty {
-                Task { @MainActor in
-                    await Task.yield()
-                    let files = RedactLensAppDelegate.consumePendingURLs()
-                    if handleIncomingURLs(files) {
-                        NSApplication.shared.activate(ignoringOtherApps: true)
-                    }
-                }
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
