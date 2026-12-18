@@ -31,12 +31,34 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key>
-<array><dict>
+<array>
+<dict>
+<key>CFBundleTypeName</key><string>GhostPaste Project</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>CFBundleTypeIconFile</key><string>GhostPaste.icns</string>
+<key>CFBundleTypeExtensions</key><array><string>ghostpaste</string></array>
+<key>LSHandlerRank</key><string>Owner</string>
+<key>LSItemContentTypes</key><array><string>local.maskdata.ghostpaste</string></array>
+</dict>
+<dict>
 <key>CFBundleTypeName</key><string>Images and PDFs</string>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>LSHandlerRank</key><string>Alternate</string>
 <key>LSItemContentTypes</key><array><string>public.image</string><string>com.adobe.pdf</string></array>
-</dict></array>
+</dict>
+</array>
+<key>UTExportedTypeDeclarations</key>
+<array>
+<dict>
+<key>UTTypeIdentifier</key><string>local.maskdata.ghostpaste</string>
+<key>UTTypeDescription</key><string>GhostPaste Project</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+<key>UTTypeTagSpecification</key>
+<dict>
+<key>public.filename-extension</key><array><string>ghostpaste</string></array>
+</dict>
+</dict>
+</array>
 </dict></plist>
 PLIST
 xcrun strip -S -x "$app/Contents/MacOS/GhostPaste"
