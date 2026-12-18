@@ -392,15 +392,17 @@ private final class PasswordAccessoryView: NSView {
     var activeField: NSTextField { revealed ? plainField : secureField }
     var password: String { activeField.stringValue }
 
-    init(placeholder: String) {
-        let fieldRect = NSRect(x: 0, y: 0, width: 260, height: 24)
+    init(placeholder: String, initialPassword: String = "", width: CGFloat = 260) {
+        let fieldRect = NSRect(x: 0, y: 0, width: width, height: 24)
         self.secureField = NSSecureTextField(frame: fieldRect)
         self.plainField = NSTextField(frame: fieldRect)
-        self.toggleButton = HoldEyeButton(frame: NSRect(x: 232, y: 2, width: 22, height: 20))
+        self.toggleButton = HoldEyeButton(frame: NSRect(x: width - 28, y: 2, width: 22, height: 20))
         super.init(frame: fieldRect)
 
         secureField.placeholderString = placeholder
         plainField.placeholderString = placeholder
+        secureField.stringValue = initialPassword
+        plainField.stringValue = initialPassword
         plainField.isHidden = true
 
         toggleButton.bezelStyle = .inline
@@ -1584,7 +1586,26 @@ struct ContentView: View {
         if let currentURL = projects.activeProjectURL {
             panel.directoryURL = currentURL.deletingLastPathComponent()
         }
+
+        let accessoryContainer = NSView(frame: NSRect(x: 0, y: 0, width: 392, height: 42))
+        let passwordLabel = NSTextField(labelWithString: "Password (optional):")
+        passwordLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        passwordLabel.textColor = .secondaryLabelColor
+        passwordLabel.frame = NSRect(x: 12, y: 12, width: 130, height: 18)
+        let passwordInput = PasswordAccessoryView(
+            placeholder: "Leave empty for no encryption",
+            initialPassword: projects.activeProjectPassword ?? "",
+            width: 236
+        )
+        passwordInput.frame = NSRect(x: 144, y: 9, width: 236, height: 24)
+        accessoryContainer.addSubview(passwordLabel)
+        accessoryContainer.addSubview(passwordInput)
+        panel.accessoryView = accessoryContainer
+
         guard panel.runModal() == .OK, let url = panel.url else { return false }
+
+        let enteredPassword = passwordInput.password
+        projects.activeProjectPassword = enteredPassword.isEmpty ? nil : enteredPassword
 
         let targetName = url.deletingPathExtension().lastPathComponent
         let targetID = saveAs ? UUID() : (projects.activeProjectID ?? UUID())
@@ -2412,8 +2433,10 @@ struct WorkspaceHeader: View {
                 Button("Save Project…", systemImage: "square.and.arrow.down") { projects.onSaveProject() }
                 Button("Save Project As…", systemImage: "doc.badge.plus") { projects.onSaveProjectAs() }
                 Button("Rename Project…", systemImage: "pencil") { projects.onRenameProject() }
-                Button(projects.activeProjectIsEncrypted ? "Change Password…" : "Encrypt with Password…", systemImage: "lock") {
-                    projects.onSetProjectPassword()
+                if projects.activeProjectURL != nil {
+                    Button(projects.activeProjectIsEncrypted ? "Change Password…" : "Encrypt with Password…", systemImage: "lock") {
+                        projects.onSetProjectPassword()
+                    }
                 }
                 Divider()
                 Button("New Project", systemImage: "plus.square") { projects.onNewProject() }
