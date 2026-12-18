@@ -1732,7 +1732,10 @@ struct ContentView: View {
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if url.pathExtension.lowercased() == "ghostpaste" {
-            openProjectFile(at: url)
+            showOpenFileError(
+                url: url,
+                message: "GhostPaste project files (.ghostpaste) cannot be opened as plain text. Use Project → Open Project… or double-click the file in Finder."
+            )
             return
         }
         do {
@@ -1743,15 +1746,19 @@ struct ContentView: View {
         }
     }
 
-    private func showOpenFileError(url: URL, error: Error) {
+    private func showOpenFileError(url: URL, error: Error? = nil, message: String? = nil) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Unable to Open \"\(url.lastPathComponent)\""
-        let nsError = error as NSError
-        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileReadInapplicableStringEncodingError {
-            alert.informativeText = "This file is not valid UTF-8 plain text (it may be a binary file or use an unsupported text encoding).\n\n\(error.localizedDescription)"
-        } else {
-            alert.informativeText = error.localizedDescription
+        if let message {
+            alert.informativeText = message
+        } else if let error {
+            let nsError = error as NSError
+            if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileReadInapplicableStringEncodingError {
+                alert.informativeText = "This file is not valid UTF-8 plain text (it may be a binary file or use an unsupported text encoding).\n\n\(error.localizedDescription)"
+            } else {
+                alert.informativeText = error.localizedDescription
+            }
         }
         alert.addButton(withTitle: "OK")
         alert.runModal()
