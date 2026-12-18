@@ -913,6 +913,55 @@ struct ContentView: View {
         }
     }
 
+    private var textFindPopover: some View {
+        HStack(spacing: 8) {
+            SearchField(prompt: "Find in text…", text: $textFindQuery)
+                .frame(width: 210)
+                .onSubmit {
+                    findMatchStatus = scrollSync.findText(textFindQuery, forward: true)
+                }
+                .onChange(of: textFindQuery) { _, newValue in
+                    findMatchStatus = scrollSync.findText(newValue, forward: true)
+                }
+            Text(textFindQuery.isEmpty ? "" : "\(findMatchStatus.current)/\(findMatchStatus.total)")
+                .font(.caption.monospacedDigit().weight(.medium))
+                .foregroundStyle(findMatchStatus.total > 0 ? Theme.blue : .secondary)
+                .lineLimit(1)
+                .frame(width: 48, alignment: .trailing)
+            Button {
+                findMatchStatus = scrollSync.findText(textFindQuery, forward: false)
+            } label: {
+                Image(systemName: "chevron.up")
+            }
+            .buttonStyle(ActionButtonStyle())
+            .disabled(textFindQuery.isEmpty)
+            .help("Previous match")
+            Button {
+                findMatchStatus = scrollSync.findText(textFindQuery, forward: true)
+            } label: {
+                Image(systemName: "chevron.down")
+            }
+            .buttonStyle(ActionButtonStyle())
+            .disabled(textFindQuery.isEmpty)
+            .help("Next match")
+        }
+        .padding(12)
+        .presentationBackground(Color.white)
+    }
+
+    private var jumpToLinePopover: some View {
+        HStack(spacing: 8) {
+            TextField("Line #", text: $jumpLineText)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 90)
+                .onSubmit(submitJumpToLine)
+            Button("Go", action: submitJumpToLine)
+                .buttonStyle(ActionButtonStyle(primary: true))
+        }
+        .padding(12)
+        .presentationBackground(Color.white)
+    }
+
     private func handleModeChange(_ newMode: WorkspaceMode) {
         if newMode != .image { session.syncCurrentSlotFromSession() }
         if newMode != .text { MenuActions.shared.textActions = nil }
@@ -1122,39 +1171,7 @@ struct ContentView: View {
                         .disabled(source.isEmpty)
                         .help("Find in text (⌘F)")
                         .popover(isPresented: $showTextFind, arrowEdge: .bottom) {
-                            HStack(spacing: 8) {
-                                SearchField(prompt: "Find in text…", text: $textFindQuery)
-                                    .frame(width: 210)
-                                    .onSubmit {
-                                        findMatchStatus = scrollSync.findText(textFindQuery, forward: true)
-                                    }
-                                    .onChange(of: textFindQuery) { _, newValue in
-                                        findMatchStatus = scrollSync.findText(newValue, forward: true)
-                                    }
-                                Text(textFindQuery.isEmpty ? "" : "\(findMatchStatus.current)/\(findMatchStatus.total)")
-                                    .font(.caption.monospacedDigit().weight(.medium))
-                                    .foregroundStyle(findMatchStatus.total > 0 ? Theme.blue : .secondary)
-                                    .lineLimit(1)
-                                    .frame(width: 48, alignment: .trailing)
-                                Button {
-                                    findMatchStatus = scrollSync.findText(textFindQuery, forward: false)
-                                } label: {
-                                    Image(systemName: "chevron.up")
-                                }
-                                .buttonStyle(ActionButtonStyle())
-                                .disabled(textFindQuery.isEmpty)
-                                .help("Previous match")
-                                Button {
-                                    findMatchStatus = scrollSync.findText(textFindQuery, forward: true)
-                                } label: {
-                                    Image(systemName: "chevron.down")
-                                }
-                                .buttonStyle(ActionButtonStyle())
-                                .disabled(textFindQuery.isEmpty)
-                                .help("Next match")
-                            }
-                            .padding(12)
-                            .presentationBackground(Color.white)
+                            textFindPopover
                         }
                         Button {
                             showJumpToLine.toggle()
@@ -1165,16 +1182,7 @@ struct ContentView: View {
                         .disabled(source.isEmpty)
                         .help("Jump to line (⌘L)")
                         .popover(isPresented: $showJumpToLine, arrowEdge: .bottom) {
-                            HStack(spacing: 8) {
-                                TextField("Line #", text: $jumpLineText)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 90)
-                                    .onSubmit(submitJumpToLine)
-                                Button("Go", action: submitJumpToLine)
-                                    .buttonStyle(ActionButtonStyle(primary: true))
-                            }
-                            .padding(12)
-                            .presentationBackground(Color.white)
+                            jumpToLinePopover
                         }
                         Button { openTextWindow() } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -2140,7 +2148,7 @@ struct AIAssistButton: View {
     let isDisabled: Bool
     let readyHelp: String
     let action: () -> Void
-    private var ai = LocalAIManager.shared
+    private var ai: LocalAIManager { .shared }
 
     var body: some View {
         Button(action: action) {

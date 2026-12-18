@@ -3,7 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import Vision
 import CoreText
-import CoreImage
+@preconcurrency import CoreImage
 import PDFKit
 import AppKit
 
@@ -303,7 +303,7 @@ enum ImageRedaction {
     private static let tokenPattern = try! NSRegularExpression(pattern: #"\S+"#)
     private static let blackColor = CGColor(gray: 0, alpha: 1)
     private static let whiteColor = CGColor(gray: 1, alpha: 1)
-    private nonisolated(unsafe) static let ciContext = CIContext()
+    private static let ciContext = CIContext()
 
     static func decode(_ data: Data) -> CGImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
