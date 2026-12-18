@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Swift tests
+        run: swift test --disable-sandbox
+      - name: Build app bundle
+        run: bash ./scripts/build-app.sh
+      - name: Package release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat VERSION)
+          tag="${GITHUB_REF_NAME}"
+          zip_name="GhostPaste-${version}-macos-arm64.zip"
+          sums_name="GhostPaste-${version}-SHA256SUMS.txt"
+          mkdir -p dist-release
+          ditto -c -k --keepParent dist/GhostPaste.app "dist-release/${zip_name}"
+          (cd dist-release && shasum -a 256 "${zip_name}" > "${sums_name}")
+          gh release create "${tag}" "dist-release/${zip_name}" "dist-release/${sums_name}" \
+            --title "GhostPaste ${tag}" \
+            --generate-notes
