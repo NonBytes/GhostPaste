@@ -1010,11 +1010,14 @@ struct ContentView: View {
             openProjectFile(at: projectURL)
             return true
         }
-        if let textURL = urls.first(where: isTextFileURL),
-           let content = try? String(contentsOf: textURL, encoding: .utf8) {
-            source = content
-            editedOutput = nil
-            mode = .text
+        if let textURL = urls.first(where: isTextFileURL) {
+            do {
+                source = try String(contentsOf: textURL, encoding: .utf8)
+                editedOutput = nil
+                mode = .text
+            } catch {
+                showOpenFileError(url: textURL, error: error)
+            }
             return true
         }
         guard !urls.isEmpty else { return false }
@@ -1676,15 +1679,18 @@ struct ContentView: View {
                     message = "Incorrect password. Please try again."
                 } catch {
                     projects.recentProjects = ProjectStore.removeRecent(url: url)
+                    showOpenFileError(url: url, error: error)
                     return
                 }
             }
         }
-        guard let project = try? ProjectStore.load(from: url) else {
+        do {
+            let project = try ProjectStore.load(from: url)
+            applyProject(project, url: url, password: nil)
+        } catch {
             projects.recentProjects = ProjectStore.removeRecent(url: url)
-            return
+            showOpenFileError(url: url, error: error)
         }
-        applyProject(project, url: url, password: nil)
     }
 
     private func configureProjectPassword() {
@@ -1724,10 +1730,31 @@ struct ContentView: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.plainText, .sourceCode, .json, .data]
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url,
-              let content = try? String(contentsOf: url, encoding: .utf8) else { return }
-        source = content
-        editedOutput = nil
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if url.pathExtension.lowercased() == "ghostpaste" {
+            openProjectFile(at: url)
+            return
+        }
+        do {
+            source = try String(contentsOf: url, encoding: .utf8)
+            editedOutput = nil
+        } catch {
+            showOpenFileError(url: url, error: error)
+        }
+    }
+
+    private func showOpenFileError(url: URL, error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Unable to Open \"\(url.lastPathComponent)\""
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileReadInapplicableStringEncodingError {
+            alert.informativeText = "This file is not valid UTF-8 plain text (it may be a binary file or use an unsupported text encoding).\n\n\(error.localizedDescription)"
+        } else {
+            alert.informativeText = error.localizedDescription
+        }
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     private func runLocalAIAssist() {
