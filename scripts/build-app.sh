@@ -6,15 +6,25 @@ version=$(cat VERSION)
 app="dist/GhostPaste.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp .build/release/MaskData "$app/Contents/MacOS/GhostPaste"
+build_icns() {
+    local src_png="$1"
+    local iconset="$2"
+    local out_icns="$3"
+    rm -rf "$iconset"
+    mkdir -p "$iconset"
+    for size in 16 32 128 256 512; do
+        sips -z "$size" "$size" "$src_png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+        doubled=$((size * 2))
+        sips -z "$doubled" "$doubled" "$src_png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    python3 scripts/package-icon.py "$iconset" "$out_icns"
+}
+
 swift -module-cache-path .build/icon-modules scripts/generate-icon.swift Assets/GhostPaste.png
-iconset=".build/GhostPaste.iconset"
-mkdir -p "$iconset"
-for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" Assets/GhostPaste.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
-    doubled=$((size * 2))
-    sips -z "$doubled" "$doubled" Assets/GhostPaste.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
-done
-python3 scripts/package-icon.py "$iconset" "$app/Contents/Resources/GhostPaste.icns"
+build_icns Assets/GhostPaste.png ".build/GhostPaste.iconset" "$app/Contents/Resources/GhostPaste.icns"
+
+swift -module-cache-path .build/icon-modules scripts/generate-doc-icon.swift Assets/GhostPaste.png .build/GhostPasteDoc.png
+build_icns .build/GhostPasteDoc.png ".build/GhostPasteDoc.iconset" "$app/Contents/Resources/GhostPasteDoc.icns"
 cp Assets/GhostPaste.png "$app/Contents/Resources/GhostPaste.png"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -35,7 +45,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <dict>
 <key>CFBundleTypeName</key><string>GhostPaste Project</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
-<key>CFBundleTypeIconFile</key><string>GhostPaste.icns</string>
+<key>CFBundleTypeIconFile</key><string>GhostPasteDoc.icns</string>
 <key>CFBundleTypeExtensions</key><array><string>ghostpaste</string></array>
 <key>LSHandlerRank</key><string>Owner</string>
 <key>LSItemContentTypes</key><array><string>local.maskdata.ghostpaste</string></array>
@@ -52,6 +62,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <dict>
 <key>UTTypeIdentifier</key><string>local.maskdata.ghostpaste</string>
 <key>UTTypeDescription</key><string>GhostPaste Project</string>
+<key>UTTypeIconFile</key><string>GhostPasteDoc.icns</string>
 <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
 <key>UTTypeTagSpecification</key>
 <dict>
