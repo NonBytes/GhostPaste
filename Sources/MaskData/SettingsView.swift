@@ -75,6 +75,8 @@ struct SettingsView: View {
                         .toggleStyle(ThemeToggleStyle())
                     Toggle("Smart placeholder names (e.g. DB_PASSWORD)", isOn: $prefs.smartPlaceholderNaming)
                         .toggleStyle(ThemeToggleStyle())
+                    Toggle("Wrap placeholders with [ ]", isOn: $prefs.wrapPlaceholdersWithBrackets)
+                        .toggleStyle(ThemeToggleStyle())
                     Toggle("Detect names & orgs (on-device)", isOn: $prefs.detectNames)
                         .toggleStyle(ThemeToggleStyle())
                     Toggle("Save custom words & regex locally", isOn: $prefs.saveRulesLocally)

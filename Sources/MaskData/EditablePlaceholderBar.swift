@@ -14,10 +14,11 @@ struct EditablePlaceholderBar: View {
 
     @State private var editing = false
     @State private var draft = ""
+    @State private var includeBrackets = true
     @FocusState private var focused: Bool
 
     private var normalizedDraft: String? {
-        Masker.normalizedCustomPlaceholder(draft)
+        Masker.normalizedCustomPlaceholder(draft, includeBrackets: includeBrackets)
     }
 
     private var hasConflict: Bool {
@@ -33,9 +34,11 @@ struct EditablePlaceholderBar: View {
         VStack(alignment: .leading, spacing: 5) {
             if editing {
                 HStack(spacing: 6) {
-                    Text("[")
-                        .font(.system(.callout, design: .monospaced).weight(.semibold))
-                        .foregroundStyle(color)
+                    if includeBrackets {
+                        Text("[")
+                            .font(.system(.callout, design: .monospaced).weight(.semibold))
+                            .foregroundStyle(color)
+                    }
                     TextField("NAME", text: $draft)
                         .textFieldStyle(.plain)
                         .font(.system(.callout, design: .monospaced).weight(.semibold))
@@ -43,9 +46,11 @@ struct EditablePlaceholderBar: View {
                         .focused($focused)
                         .onSubmit { commitEdit() }
                         .onExitCommand { cancelEdit() }
-                    Text("]")
-                        .font(.system(.callout, design: .monospaced).weight(.semibold))
-                        .foregroundStyle(color)
+                    if includeBrackets {
+                        Text("]")
+                            .font(.system(.callout, design: .monospaced).weight(.semibold))
+                            .foregroundStyle(color)
+                    }
                     Spacer(minLength: 4)
                     if isCustom {
                         Button {
@@ -84,6 +89,12 @@ struct EditablePlaceholderBar: View {
                 .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(hasConflict ? Color.red.opacity(0.6) : color.opacity(0.45)))
 
+                Toggle("Wrap with [ ]", isOn: $includeBrackets)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 2)
+
                 if hasConflict {
                     Text("Already used by another value")
                         .font(.caption2)
@@ -98,6 +109,23 @@ struct EditablePlaceholderBar: View {
                         .foregroundStyle(isMasked ? color : .secondary)
                     Spacer(minLength: 4)
                     if canEdit {
+                        let hasBrackets = placeholder.hasPrefix("[") && placeholder.hasSuffix("]")
+                        Button { toggleBrackets() } label: {
+                            Text("[ ]")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(hasBrackets ? color : .secondary.opacity(0.65))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(
+                                    hasBrackets ? color.opacity(0.14) : Color.gray.opacity(0.10),
+                                    in: RoundedRectangle(cornerRadius: 4)
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(hasBrackets ? "Remove [ ] brackets for this placeholder" : "Wrap this placeholder with [ ]")
+                        .accessibilityLabel(hasBrackets ? "Remove brackets for \(placeholder)" : "Add brackets for \(placeholder)")
+
                         Button { beginEdit() } label: {
                             Image(systemName: "pencil")
                                 .font(.caption)
@@ -124,7 +152,19 @@ struct EditablePlaceholderBar: View {
         }
     }
 
-    private func beginEdit() {
+    private func toggleBrackets() {
+        let nextIncludeBrackets = !(placeholder.hasPrefix("[") && placeholder.hasSuffix("]"))
+        guard let toggled = Masker.normalizedCustomPlaceholder(placeholder, includeBrackets: nextIncludeBrackets),
+              toggled != placeholder else { return }
+        if isPlaceholderInUse(toggled, originalValue) {
+            beginEdit(includeBrackets: nextIncludeBrackets)
+            return
+        }
+        onSave(toggled)
+    }
+
+    private func beginEdit(includeBrackets overrideBrackets: Bool? = nil) {
+        includeBrackets = overrideBrackets ?? (placeholder.hasPrefix("[") && placeholder.hasSuffix("]"))
         var inner = placeholder
         if inner.hasPrefix("[") { inner.removeFirst() }
         if inner.hasSuffix("]") { inner.removeLast() }

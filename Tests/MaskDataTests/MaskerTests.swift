@@ -171,6 +171,57 @@ import Testing
     #expect(Masker.normalizedCustomPlaceholder("  prod api key  ") == "[prod_api_key]")
     #expect(Masker.normalizedCustomPlaceholder("   ") == nil)
     #expect(Masker.normalizedCustomPlaceholder("[]") == nil)
+    #expect(Masker.normalizedCustomPlaceholder("DB_PASS", includeBrackets: false) == "DB_PASS")
+    #expect(Masker.normalizedCustomPlaceholder("[DB_PASS]", includeBrackets: false) == "DB_PASS")
+    #expect(Masker.normalizedCustomPlaceholder("  prod api key  ", includeBrackets: false) == "prod_api_key")
+    #expect(Masker.normalizedCustomPlaceholder("[]", includeBrackets: false) == nil)
+}
+
+@Test func customPlaceholderWithoutBracketsMasksAndUnmasks() {
+    let input = "password=secret123456 host=10.0.0.1"
+    let customMap = ["secret123456": "DB_PASS_CUSTOM"]
+    let result = Masker.mask(input, custom: "", customPlaceholders: customMap)
+
+    #expect(result.text == "password=DB_PASS_CUSTOM host=[IP_1]")
+
+    let mappings = result.replacements.map {
+        UnmaskMapping(placeholder: $0.replacement, original: $0.original, source: "Text")
+    }
+    let restored = Masker.unmaskReply("Use DB_PASS_CUSTOM on [IP_1]", using: mappings)
+    #expect(restored.text == "Use secret123456 on 10.0.0.1")
+    #expect(restored.restoredCount == 2)
+}
+
+@Test func maskWithoutBracketsReplacesDirectlyAndUnmasks() {
+    let input = "email=test@example.com host=10.0.0.1"
+    let result = Masker.mask(input, custom: "", includeBrackets: false)
+
+    #expect(result.text == "email=EMAIL_1 host=IP_1")
+    #expect(result.replacements.map(\.replacement) == ["EMAIL_1", "IP_1"])
+
+    let mappings = result.replacements.map {
+        UnmaskMapping(placeholder: $0.replacement, original: $0.original, source: "Text")
+    }
+    let restored = Masker.unmaskReply("Reply: EMAIL_1 on IP_1", using: mappings)
+    #expect(restored.text == "Reply: test@example.com on 10.0.0.1")
+    #expect(restored.restoredCount == 2)
+}
+
+@Test func identicalSecretUnderDifferentSmartKeysGetsSeparatePlaceholdersAndCards() {
+    let secret = "70263585C348D64B832438A97AD99A408B8FA5F7B78635F121B38F6B39F5171A"
+    let input = "FORM_PASSWORD=\(secret)\nAUTO_LOGIN_PASSWORD=\(secret)"
+    let result = Masker.mask(input, custom: "", smartNaming: true)
+
+    #expect(result.replacements.count == 2)
+    #expect(Set(result.replacements.map(\.replacement)) == ["[FORM_PASSWORD_1]", "[AUTO_LOGIN_PASSWORD_1]"])
+    #expect(result.text == "FORM_PASSWORD=[FORM_PASSWORD_1]\nAUTO_LOGIN_PASSWORD=[AUTO_LOGIN_PASSWORD_1]")
+
+    let mappings = result.replacements.map {
+        UnmaskMapping(placeholder: $0.replacement, original: $0.original, source: "Text")
+    }
+    let restored = Masker.unmaskReply("a=[FORM_PASSWORD_1] b=[AUTO_LOGIN_PASSWORD_1]", using: mappings)
+    #expect(restored.text == "a=\(secret) b=\(secret)")
+    #expect(restored.restoredCount == 2)
 }
 
 @Test func customPlaceholderRenamesValueAvoidsCollisionAndUnmasks() {

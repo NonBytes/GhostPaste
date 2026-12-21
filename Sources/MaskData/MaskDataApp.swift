@@ -120,6 +120,11 @@ final class AppPreferences {
             UserDefaults.standard.set(smartPlaceholderNaming, forKey: "smartPlaceholderNaming")
         }
     }
+    var wrapPlaceholdersWithBrackets: Bool {
+        didSet {
+            UserDefaults.standard.set(wrapPlaceholdersWithBrackets, forKey: "wrapPlaceholdersWithBrackets")
+        }
+    }
     var localAIAssist: Bool {
         didSet {
             UserDefaults.standard.set(localAIAssist, forKey: "localAIAssist")
@@ -177,6 +182,7 @@ final class AppPreferences {
         let savedUnmaskHotkey = UserDefaults.standard.string(forKey: "quickUnmaskHotkey").flatMap(QuickUnmaskHotkey.init(rawValue:))
         self.quickUnmaskHotkey = savedUnmaskHotkey ?? .ctrlOptionU
         self.smartPlaceholderNaming = UserDefaults.standard.object(forKey: "smartPlaceholderNaming") as? Bool ?? true
+        self.wrapPlaceholdersWithBrackets = UserDefaults.standard.object(forKey: "wrapPlaceholdersWithBrackets") as? Bool ?? true
         self.localAIAssist = UserDefaults.standard.bool(forKey: "localAIAssist")
         self.launchAtLogin = UserDefaults.standard.bool(forKey: "launchAtLogin")
         self.hideDockIcon = UserDefaults.standard.bool(forKey: "hideDockIcon")
@@ -224,7 +230,9 @@ final class AppPreferences {
                 custom: custom,
                 automatic: automatic,
                 regexRules: regexRules,
-                detectNames: detectNames
+                detectNames: detectNames,
+                smartNaming: smartPlaceholderNaming,
+                includeBrackets: wrapPlaceholdersWithBrackets
             )
             pasteboard.clearContents()
             pasteboard.setString(result.text, forType: .string)
@@ -818,7 +826,8 @@ struct ContentView: View {
               excluded: excluded, rules: prefs.regexRules, detectNames: prefs.detectNames,
               reservedPlaceholders: reservedPlaceholders(for: .image),
               customPlaceholders: customPlaceholders,
-              smartNaming: prefs.smartPlaceholderNaming)
+              smartNaming: prefs.smartPlaceholderNaming,
+              includeBrackets: prefs.wrapPlaceholdersWithBrackets)
     }
 
     @State private var mode: WorkspaceMode = .text
@@ -1222,6 +1231,8 @@ struct ContentView: View {
                     Toggle("Auto Name", isOn: $prefs.smartPlaceholderNaming)
                         .toggleStyle(ThemeToggleStyle())
                         .help("Automatically name placeholders from surrounding config keys (e.g. DB_SERVER)")
+                    BracketFormatPill(wrapWithBrackets: $prefs.wrapPlaceholdersWithBrackets)
+                        .help("Choose whether masked placeholders are wrapped with [ ] (e.g. [EMAIL_1] vs EMAIL_1)")
                     Spacer()
                     Button("Add to custom mask", systemImage: "eye.slash") {
                         // Goes through the view itself (same as the right-click menu item) rather
@@ -1429,12 +1440,20 @@ struct ContentView: View {
         }
     }
 
+    private func customPlaceholderKey(for original: String, oldPlaceholder: String) -> String {
+        let matching = result.replacements.filter { $0.original == original }
+        if matching.count > 1, let entry = matching.first(where: { $0.replacement == oldPlaceholder }) {
+            return entry.id
+        }
+        return original
+    }
+
     private func renamePlaceholder(original: String, oldPlaceholder: String, newPlaceholder: String) {
         guard !original.isEmpty else { return }
-        customPlaceholders[original] = newPlaceholder
+        let key = customPlaceholderKey(for: original, oldPlaceholder: oldPlaceholder)
+        customPlaceholders[key] = newPlaceholder
         for index in projects.projectMappings.indices {
-            if projects.projectMappings[index].original == original
-                || projects.projectMappings[index].placeholder == oldPlaceholder {
+            if projects.projectMappings[index].placeholder == oldPlaceholder {
                 let source = projects.projectMappings[index].source
                 projects.projectMappings[index] = UnmaskMapping(
                     placeholder: newPlaceholder,
@@ -1450,9 +1469,13 @@ struct ContentView: View {
 
     private func resetPlaceholder(original: String, currentPlaceholder: String) {
         guard !original.isEmpty else { return }
-        customPlaceholders.removeValue(forKey: original)
+        let key = customPlaceholderKey(for: original, oldPlaceholder: currentPlaceholder)
+        customPlaceholders.removeValue(forKey: key)
+        if key != original {
+            customPlaceholders.removeValue(forKey: original)
+        }
         projects.projectMappings.removeAll {
-            $0.original == original || $0.placeholder == currentPlaceholder
+            $0.placeholder == currentPlaceholder
         }
         session.syncCustomPlaceholders(customPlaceholders)
         masking.update(maskInput)
@@ -1832,7 +1855,7 @@ struct ContentView: View {
                 for item in suggestions {
                     prefs.custom = CustomWords.merging(item.value, into: prefs.custom)
                     if customPlaceholders[item.value] == nil,
-                       let normalized = Masker.normalizedCustomPlaceholder(item.label),
+                       let normalized = Masker.normalizedCustomPlaceholder(item.label, includeBrackets: prefs.wrapPlaceholdersWithBrackets),
                        !isPlaceholderInUse(normalized, excludingOriginal: item.value) {
                         customPlaceholders[item.value] = normalized
                     }
@@ -1849,7 +1872,7 @@ struct ContentView: View {
                 guard isStillCurrent() else { return }
                 for candidate in customRenameCandidates {
                     if let suggestedLabel = renameMap[candidate.replacement],
-                       let normalized = Masker.normalizedCustomPlaceholder(suggestedLabel),
+                       let normalized = Masker.normalizedCustomPlaceholder(suggestedLabel, includeBrackets: prefs.wrapPlaceholdersWithBrackets),
                        normalized != candidate.replacement,
                        !isPlaceholderInUse(normalized, excludingOriginal: candidate.original) {
                         customPlaceholders[candidate.original] = normalized
@@ -2091,6 +2114,45 @@ struct ThemeToggleStyle: ToggleStyle {
     }
 }
 
+private struct BracketFormatPill: View {
+    @Binding var wrapWithBrackets: Bool
+    @State private var hoveredOption: Bool? = nil
+
+    var body: some View {
+        HStack(spacing: 2) {
+            option("[NAME]", value: true)
+            option("NAME", value: false)
+        }
+        .padding(3)
+        .background(Color.black.opacity(0.03), in: Capsule())
+        .overlay(Capsule().stroke(Theme.border.opacity(0.85), lineWidth: 1))
+    }
+
+    private func option(_ title: String, value: Bool) -> some View {
+        let selected = wrapWithBrackets == value
+        let hovered = hoveredOption == value
+        return Button {
+            wrapWithBrackets = value
+        } label: {
+            Text(title)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .monospaced))
+                .foregroundStyle(selected ? Theme.blue : Color.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3.5)
+                .background(
+                    selected
+                        ? Theme.blue.opacity(hovered ? 0.18 : 0.13)
+                        : (hovered ? Color.black.opacity(0.05) : Color.clear),
+                    in: Capsule()
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveredOption = $0 ? value : (hoveredOption == value ? nil : hoveredOption) }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 struct MaskAllButton: View {
     let allMasked: Bool
     let action: () -> Void
@@ -2278,7 +2340,7 @@ struct ComparisonView: View {
                                         else { excluded.insert(entry.id) }
                                     }
                                 ),
-                                isCustom: customPlaceholders[entry.original] != nil,
+                                isCustom: customPlaceholders[entry.id] != nil || customPlaceholders[entry.original] != nil,
                                 isPlaceholderInUse: isPlaceholderInUse,
                                 onRename: { newName in
                                     onRenamePlaceholder(entry.original, entry.replacement, newName)

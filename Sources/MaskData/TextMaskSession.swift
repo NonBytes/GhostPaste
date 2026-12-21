@@ -11,6 +11,7 @@ struct TextMaskInput: Equatable, Sendable {
     var reservedPlaceholders: [String: String] = [:]
     var customPlaceholders: [String: String] = [:]
     var smartNaming: Bool = false
+    var includeBrackets: Bool = true
 }
 
 @MainActor @Observable final class TextMaskSession {
@@ -26,7 +27,8 @@ struct TextMaskInput: Equatable, Sendable {
                     excluded: $0.excluded, regexRules: $0.rules, detectNames: $0.detectNames,
                     reservedPlaceholders: $0.reservedPlaceholders,
                     customPlaceholders: $0.customPlaceholders,
-                    smartNaming: $0.smartNaming)
+                    smartNaming: $0.smartNaming,
+                    includeBrackets: $0.includeBrackets)
     }) {
         self.calculate = calculate
     }

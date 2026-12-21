@@ -157,15 +157,19 @@ enum Masker {
     }
 
     static func placeholderKind(_ label: String) -> String? {
-        guard label.hasPrefix("["), label.hasSuffix("]") else { return nil }
-        let inner = label.dropFirst().dropLast()
+        let inner: Substring
+        if label.hasPrefix("["), label.hasSuffix("]") {
+            inner = label.dropFirst().dropLast()
+        } else {
+            inner = label[...]
+        }
         guard let underscore = inner.lastIndex(of: "_") else { return nil }
         let suffix = inner[inner.index(after: underscore)...]
         guard !suffix.isEmpty, suffix.allSatisfy(\.isNumber) else { return nil }
         return String(inner[..<underscore])
     }
 
-    static func normalizedCustomPlaceholder(_ raw: String) -> String? {
+    static func normalizedCustomPlaceholder(_ raw: String, includeBrackets: Bool = true) -> String? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("[") { trimmed.removeFirst() }
         if trimmed.hasSuffix("]") { trimmed.removeLast() }
@@ -177,7 +181,7 @@ enum Masker {
             .filter { !$0.isEmpty }
             .joined(separator: "_")
         guard !collapsed.isEmpty else { return nil }
-        return "[\(collapsed)]"
+        return includeBrackets ? "[\(collapsed)]" : collapsed
     }
 
     static func nextPlaceholder(
@@ -185,9 +189,10 @@ enum Masker {
         original: String,
         counts: inout [String: Int],
         reservedPlaceholders: [String: String],
-        customPlaceholders: [String: String] = [:]
+        customPlaceholders: [String: String] = [:],
+        includeBrackets: Bool = true
     ) -> String {
-        PlaceholderAllocator(reserved: reservedPlaceholders, custom: customPlaceholders)
+        PlaceholderAllocator(reserved: reservedPlaceholders, custom: customPlaceholders, includeBrackets: includeBrackets)
             .next(for: kind, original: original, counts: &counts)
     }
 
@@ -195,15 +200,20 @@ enum Masker {
     /// saved mapping and rebuilding the set of custom labels for every value.
     struct PlaceholderAllocator {
         let custom: [String: String]
+        let includeBrackets: Bool
         let occupied: Set<String>
         let reservedByKind: [String: [String: String]]
 
-        init(reserved: [String: String], custom: [String: String]) {
+        init(reserved: [String: String], custom: [String: String], includeBrackets: Bool = true) {
             self.custom = custom
+            self.includeBrackets = includeBrackets
             occupied = Set(reserved.keys).union(custom.values)
             var index: [String: [String: String]] = [:]
             for (label, original) in reserved {
-                guard let kind = placeholderKind(label), index[kind]?[original] == nil else { continue }
+                let isBracketed = label.hasPrefix("[") && label.hasSuffix("]")
+                guard isBracketed == includeBrackets,
+                      let kind = placeholderKind(label),
+                      index[kind]?[original] == nil else { continue }
                 index[kind, default: [:]][original] = label
             }
             reservedByKind = index
@@ -211,13 +221,13 @@ enum Masker {
 
         func next(for kind: String, original: String, counts: inout [String: Int]) -> String {
             if !original.isEmpty {
-                if let label = custom[original], !label.isEmpty { return label }
+                if let label = custom["\(kind):\(original)"] ?? custom[original], !label.isEmpty { return label }
                 if let label = reservedByKind[kind]?[original] { return label }
             }
             var next = counts[kind, default: 0] + 1
-            while occupied.contains("[\(kind)_\(next)]") { next += 1 }
+            while occupied.contains("[\(kind)_\(next)]") || occupied.contains("\(kind)_\(next)") { next += 1 }
             counts[kind] = next
-            return "[\(kind)_\(next)]"
+            return includeBrackets ? "[\(kind)_\(next)]" : "\(kind)_\(next)"
         }
     }
 
@@ -284,11 +294,12 @@ enum Masker {
                      detectNames: Bool = false,
                      reservedPlaceholders: [String: String] = [:],
                      customPlaceholders: [String: String] = [:],
-                     smartNaming: Bool = false) -> MaskResult {
+                     smartNaming: Bool = false,
+                     includeBrackets: Bool = true) -> MaskResult {
         var text = input
         var counts: [String: Int] = [:]
         var replacements: [String: String] = [:]
-        let allocator = PlaceholderAllocator(reserved: reservedPlaceholders, custom: customPlaceholders)
+        let allocator = PlaceholderAllocator(reserved: reservedPlaceholders, custom: customPlaceholders, includeBrackets: includeBrackets)
         // Private-use sentinels avoid re-matching placeholders and custom values.
         var prefix = "\u{E000}"
         while input.contains(prefix) { prefix += "\u{E000}" }
