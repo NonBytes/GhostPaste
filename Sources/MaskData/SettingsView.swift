@@ -66,6 +66,17 @@ struct SettingsView: View {
                         .labelsHidden()
                         .frame(width: 130)
                     }
+                    HStack {
+                        Text("Show Window Hotkey").font(.callout)
+                        Spacer()
+                        Picker("Show Window Hotkey", selection: $prefs.showWindowHotkey) {
+                            ForEach(ShowWindowHotkey.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 130)
+                    }
                     Toggle("Show floating HUD after Quick Mask", isOn: $prefs.showQuickMaskHUD)
                         .toggleStyle(ThemeToggleStyle())
                 }

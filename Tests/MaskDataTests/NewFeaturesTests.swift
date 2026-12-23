@@ -217,6 +217,7 @@ final class NewFeaturesTests: XCTestCase {
         let prevHUD = UserDefaults.standard.object(forKey: "showQuickMaskHUD")
         let prevRes = UserDefaults.standard.object(forKey: "defaultPDFResolution")
         let prevSuffix = UserDefaults.standard.object(forKey: "defaultExportSuffix")
+        let prevShowHotkey = UserDefaults.standard.object(forKey: "showWindowHotkey")
         defer {
             if let prevHUD { UserDefaults.standard.set(prevHUD, forKey: "showQuickMaskHUD") }
             else { UserDefaults.standard.removeObject(forKey: "showQuickMaskHUD") }
@@ -224,17 +225,22 @@ final class NewFeaturesTests: XCTestCase {
             else { UserDefaults.standard.removeObject(forKey: "defaultPDFResolution") }
             if let prevSuffix { UserDefaults.standard.set(prevSuffix, forKey: "defaultExportSuffix") }
             else { UserDefaults.standard.removeObject(forKey: "defaultExportSuffix") }
+            if let prevShowHotkey { UserDefaults.standard.set(prevShowHotkey, forKey: "showWindowHotkey") }
+            else { UserDefaults.standard.removeObject(forKey: "showWindowHotkey") }
+            GlobalHotKeyManager.shared.unregister(id: 3)
         }
 
         let prefs = AppPreferences()
         prefs.showQuickMaskHUD = false
         prefs.defaultPDFResolution = .compact
         prefs.defaultExportSuffix = "_masked"
+        prefs.showWindowHotkey = .cmdOptionG
 
         let reloaded = AppPreferences()
         XCTAssertFalse(reloaded.showQuickMaskHUD)
         XCTAssertEqual(reloaded.defaultPDFResolution, .compact)
         XCTAssertEqual(reloaded.defaultExportSuffix, "_masked")
+        XCTAssertEqual(reloaded.showWindowHotkey, .cmdOptionG)
     }
 
     @MainActor

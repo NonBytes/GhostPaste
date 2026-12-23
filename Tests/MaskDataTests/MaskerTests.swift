@@ -334,6 +334,18 @@ import Testing
     #expect(QuickUnmaskHotkey.ctrlOptionU.keyCode != QuickMaskHotkey.ctrlOptionM.keyCode)
 }
 
+@Test func showWindowHotkeyDefaultsAndModifiers() {
+    #expect(ShowWindowHotkey.ctrlOptionG.title == "⌃⌥G")
+    #expect(ShowWindowHotkey.off.title == "Off")
+    #expect(ShowWindowHotkey.off.modifiers == 0)
+    for option in ShowWindowHotkey.allCases where option != .off {
+        #expect(option.modifiers != 0)
+        #expect(option.title.hasSuffix("G"))
+    }
+    #expect(ShowWindowHotkey.ctrlOptionG.keyCode != QuickMaskHotkey.ctrlOptionM.keyCode)
+    #expect(ShowWindowHotkey.ctrlOptionG.keyCode != QuickUnmaskHotkey.ctrlOptionU.keyCode)
+}
+
 @Test func localAIParseSuggestionsFiltersHallucinationsAndSanitizesLabels() {
     let source = "Customer Somchai has door pin 4499 and [SECRET_1]."
     let raw = """

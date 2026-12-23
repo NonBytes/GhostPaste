@@ -77,6 +77,30 @@ enum QuickUnmaskHotkey: String, CaseIterable, Identifiable, Sendable {
     var modifiers: UInt32 { combo.modifiers }
 }
 
+enum ShowWindowHotkey: String, CaseIterable, Identifiable, Sendable {
+    case off
+    case ctrlOptionG
+    case ctrlShiftG
+    case optionShiftG
+    case cmdOptionG
+
+    var id: String { rawValue }
+
+    var combo: HotkeyCombo {
+        switch self {
+        case .off: .off
+        case .ctrlOptionG: .ctrlOption
+        case .ctrlShiftG: .ctrlShift
+        case .optionShiftG: .optionShift
+        case .cmdOptionG: .cmdOption
+        }
+    }
+
+    var title: String { combo == .off ? "Off" : "\(combo.symbolPrefix)G" }
+    var keyCode: UInt32 { UInt32(kVK_ANSI_G) }
+    var modifiers: UInt32 { combo.modifiers }
+}
+
 @MainActor
 final class GlobalHotKeyManager {
     static let shared = GlobalHotKeyManager()
@@ -90,6 +114,10 @@ final class GlobalHotKeyManager {
 
     func registerUnmask(_ hotkey: QuickUnmaskHotkey, action: @escaping @MainActor () -> Void) {
         registerHotKey(id: 2, keyCode: hotkey.keyCode, modifiers: hotkey.modifiers, enabled: hotkey != .off, action: action)
+    }
+
+    func registerShowWindow(_ hotkey: ShowWindowHotkey, action: @escaping @MainActor () -> Void) {
+        registerHotKey(id: 3, keyCode: hotkey.keyCode, modifiers: hotkey.modifiers, enabled: hotkey != .off, action: action)
     }
 
     private func registerHotKey(

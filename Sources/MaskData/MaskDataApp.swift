@@ -115,6 +115,12 @@ final class AppPreferences {
             applyQuickUnmaskHotkey()
         }
     }
+    var showWindowHotkey: ShowWindowHotkey {
+        didSet {
+            UserDefaults.standard.set(showWindowHotkey.rawValue, forKey: "showWindowHotkey")
+            applyShowWindowHotkey()
+        }
+    }
     var smartPlaceholderNaming: Bool {
         didSet {
             UserDefaults.standard.set(smartPlaceholderNaming, forKey: "smartPlaceholderNaming")
@@ -181,6 +187,8 @@ final class AppPreferences {
         self.quickMaskHotkey = savedHotkey ?? .ctrlOptionM
         let savedUnmaskHotkey = UserDefaults.standard.string(forKey: "quickUnmaskHotkey").flatMap(QuickUnmaskHotkey.init(rawValue:))
         self.quickUnmaskHotkey = savedUnmaskHotkey ?? .ctrlOptionU
+        let savedShowWindowHotkey = UserDefaults.standard.string(forKey: "showWindowHotkey").flatMap(ShowWindowHotkey.init(rawValue:))
+        self.showWindowHotkey = savedShowWindowHotkey ?? .ctrlOptionG
         self.smartPlaceholderNaming = UserDefaults.standard.object(forKey: "smartPlaceholderNaming") as? Bool ?? true
         self.wrapPlaceholdersWithBrackets = UserDefaults.standard.object(forKey: "wrapPlaceholdersWithBrackets") as? Bool ?? true
         self.localAIAssist = UserDefaults.standard.bool(forKey: "localAIAssist")
@@ -217,6 +225,12 @@ final class AppPreferences {
     func applyQuickUnmaskHotkey() {
         GlobalHotKeyManager.shared.registerUnmask(quickUnmaskHotkey) { [weak self] in
             self?.unmaskClipboardReply()
+        }
+    }
+
+    func applyShowWindowHotkey() {
+        GlobalHotKeyManager.shared.registerShowWindow(showWindowHotkey) {
+            RedactLensAppDelegate.showMainWindow()
         }
     }
 
@@ -486,6 +500,26 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     @MainActor static var hasFittedInitialWindow = false
     @MainActor static var confirmSaveIfDirty: () -> Bool = { true }
     @MainActor static var presentClosePrompt: () -> Void = { promptCloseOrBackground() }
+    @MainActor static var openMainWindow: (() -> Void)?
+
+    @MainActor static func showMainWindow(fallbackOpen: (() -> Void)? = nil) {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.unhide(nil)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let mainWindow = NSApplication.shared.windows.first {
+            $0.canBecomeMain && $0.title == "GhostPaste"
+        }
+        if let mainWindow {
+            if mainWindow.isMiniaturized {
+                mainWindow.deminiaturize(nil)
+            }
+            mainWindow.makeKeyAndOrderFront(nil)
+            mainWindow.orderFrontRegardless()
+        } else {
+            (fallbackOpen ?? openMainWindow)?()
+        }
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
 
     @MainActor static func consumePendingURLs() -> [URL] {
         let urls = pendingURLs
@@ -731,17 +765,8 @@ struct MenuBarContentView: View {
             }
         }
         Divider()
-        Button("Show GhostPaste") {
-            NSApplication.shared.setActivationPolicy(.regular)
-            NSApplication.shared.activate(ignoringOtherApps: true)
-            let mainWindow = NSApplication.shared.windows.first {
-                $0.canBecomeMain && $0.title == "GhostPaste"
-            }
-            if let mainWindow {
-                mainWindow.makeKeyAndOrderFront(nil)
-            } else {
-                openMainWindow()
-            }
+        Button(prefs.showWindowHotkey == .off ? "Show GhostPaste" : "Show GhostPaste (\(prefs.showWindowHotkey.title))") {
+            RedactLensAppDelegate.showMainWindow(fallbackOpen: openMainWindow)
         }
         Button("Settings…") {
             NSApplication.shared.setActivationPolicy(.regular)
@@ -761,6 +786,7 @@ struct MenuBarContentView: View {
 // first-use ANE/CoreML compile costs ~25s (see HANDOFF.md); show a splash
 // instead of a frozen window while OCRService.prepare() pays that cost once.
 struct AppRootView: View {
+    @Environment(\.openWindow) private var openWindow
     let updater: UpdateChecker
     let prefs: AppPreferences
     @State private var ready = false
@@ -774,9 +800,11 @@ struct AppRootView: View {
             }
         }
         .task {
+            RedactLensAppDelegate.openMainWindow = { openWindow(id: "main") }
             prefs.applyDockPolicy()
             prefs.applyQuickMaskHotkey()
-        prefs.applyQuickUnmaskHotkey()
+            prefs.applyQuickUnmaskHotkey()
+            prefs.applyShowWindowHotkey()
             await OCRService.shared.prepare()
             withAnimation(.easeOut(duration: 0.25)) { ready = true }
             await updater.checkInBackground()

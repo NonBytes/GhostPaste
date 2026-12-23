@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.1.6 — 2026-12-23
+
+- Add configurable global **Show Window Hotkey** (`ShowWindowHotkey`, default `⌃⌥G`, options `Off`, `⌃⌥G`, `⌃⇧G`, `⌥⇧G`, `⌘⌥G`) in **Settings → Menu Bar & Quick Mask** to bring GhostPaste back to the foreground when running in the background or minimized.
+- Unify main window restoration in `RedactLensAppDelegate.showMainWindow()` (restores Dock activation policy, unhides, deminiaturizes, brings forward, or reopens the window) and show the active shortcut on the Menu Bar **Show GhostPaste** item.
+
+## 1.1.5 — 2026-12-23
+
+- Add optional bracketless placeholder mode (`Wrap placeholders with [ ]` toggle in **Settings → Detection & Rules**) across Text, Image, Unmask, and Quick Mask.
+- Fix Xcode 26 / Swift 6 build compatibility for CI and CodeQL, prevent the modal quit prompt from blocking headless unit tests, make `TextMaskSessionTests` deterministic, and run GitHub Actions CI/Release workflows on `macos-latest` with explicit timeouts.
+
+## 1.1.4 — 2026-12-18
+
+- Fit the main window to the screen `visibleFrame` on launch.
+- Show actionable error alerts when opening text or project files fails, and guide users when a `.ghostpaste` project file is opened via the Text **Open File** dialog.
+- Add tag-triggered GitHub Release workflow and refresh README screenshots.
+
+## 1.1.3 — 2026-12-18
+
+- Switch to a single `Window` scene and fix Finder double-click / file-open handling.
+- Add a custom `.ghostpaste` document icon (`GhostPasteDoc.icns`).
+
+## 1.1.2 — 2026-12-18
+
+- Use PBKDF2-HMAC-SHA256 for encrypted `.ghostpaste` project key derivation.
+- Add an optional password field with a hold-to-reveal eye toggle directly inside project save and password dialogs.
+- Register the `.ghostpaste` document type in `Info.plist` and skip `SMAppService` Login Item registration during unit tests.
+
 ## 1.1.1 — 2026-12-18
 
 - Rebuild custom-regex masking output in one pass per rule instead of repeatedly copying the string for each match, while preserving placeholder numbering, Unicode text, exclusions, and rule priority.

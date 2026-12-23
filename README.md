@@ -37,7 +37,7 @@ brew install --cask https://raw.githubusercontent.com/NonBytes/GhostPaste/main/C
 - **Text:** Paste, drop, or **Open File** → review/filter cards (double-click to rename, `⌘F` Find, `⌘L` Jump to Line) → **Copy for AI** (`⇧⌘C`) or **Copy Original**.
 - **Image / PDF:** Paste (`⌘V`), drop, or open (`⌘O`) → click boxes to edit/delete, left-drag to add manual masks, right-drag or `Space`+drag to pan, scroll to zoom → **Copy for AI**, **Export PNG**, or **Export PDF…**.
 - **Unmask & Projects:** Paste the AI reply in **Unmask**, click any mapping card to highlight it in **Restored output**, and **Copy restored** (`⇧⌘C`). Use the **Project** menu to save `.ghostpaste` files (with optional password).
-- **Quick Mask:** Copy text/image → press `⌃⌥M` → paste masked content → use **Unmask Clipboard Reply** or **Undo Last Quick Mask** from the Menu Bar.
+- **Quick Mask:** Copy text/image → press `⌃⌥M` → paste masked content → use **Unmask Clipboard Reply** (`⌃⌥U`) or **Undo Last Quick Mask** from the Menu Bar. Press `⌃⌥G` anytime to bring GhostPaste back up from the background.
 
 ## Extending Languages
 
