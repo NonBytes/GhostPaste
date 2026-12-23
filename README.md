@@ -49,9 +49,10 @@ brew install --cask https://raw.githubusercontent.com/NonBytes/GhostPaste/main/C
 Requires Xcode (**Swift 6.0+**), macOS 14+, and `xcodegen` (if regenerating `MaskData.xcodeproj`).
 
 ```sh
-swift test                    # run unit tests (--disable-sandbox if needed)
-zsh scripts/build-app.sh      # build ad-hoc signed dist/GhostPaste.app
-open MaskData.xcodeproj       # or build & run in Xcode (⌘R / ⌘U)
+swift test                                # run unit tests (--disable-sandbox if needed)
+zsh scripts/build-app.sh                  # build ad-hoc signed dist/GhostPaste.app
+zsh scripts/build-app.sh --install        # build, install to /Applications, and launch
+open MaskData.xcodeproj                   # or build & run in Xcode (⌘R / ⌘U)
 ```
 
 For Intel Macs (`x86_64`), build natively on an Intel Mac with `zsh scripts/build-app.sh`, or cross-compile from Apple Silicon with `swift build -c release --arch x86_64 --disable-sandbox`.

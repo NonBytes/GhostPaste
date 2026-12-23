@@ -1,11 +1,38 @@
 #!/bin/zsh
 set -eu
 cd "$(dirname "$0")/.."
+
+install_app=0
+launch_app=1
+regen_icons=0
+
+for arg in "$@"; do
+    case "$arg" in
+        --install) install_app=1 ;;
+        --no-launch) launch_app=0 ;;
+        --regen-icons) regen_icons=1 ;;
+        -h|--help)
+            cat <<'USAGE'
+Usage: zsh scripts/build-app.sh [options]
+  --install      Install built app to /Applications/GhostPaste.app and launch it
+  --no-launch    With --install, skip relaunching after installing
+  --regen-icons  Force regenerating Assets/GhostPaste.png and .icns bundles
+USAGE
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            exit 1
+            ;;
+    esac
+done
+
 swift build -c release --disable-sandbox --cache-path .build/cache -Xswiftc -module-cache-path -Xswiftc .build/modules
-version=$(cat VERSION)
+version=$(tr -d '[:space:]' < VERSION)
 app="dist/GhostPaste.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp .build/release/MaskData "$app/Contents/MacOS/GhostPaste"
+
 build_icns() {
     local src_png="$1"
     local iconset="$2"
@@ -20,11 +47,22 @@ build_icns() {
     python3 scripts/package-icon.py "$iconset" "$out_icns"
 }
 
-swift -module-cache-path .build/icon-modules scripts/generate-icon.swift Assets/GhostPaste.png
-build_icns Assets/GhostPaste.png ".build/GhostPaste.iconset" "$app/Contents/Resources/GhostPaste.icns"
+app_icns="$app/Contents/Resources/GhostPaste.icns"
+doc_icns="$app/Contents/Resources/GhostPasteDoc.icns"
 
-swift -module-cache-path .build/icon-modules scripts/generate-doc-icon.swift Assets/GhostPaste.png .build/GhostPasteDoc.png
-build_icns .build/GhostPasteDoc.png ".build/GhostPasteDoc.iconset" "$app/Contents/Resources/GhostPasteDoc.icns"
+if (( regen_icons )) || [[ ! -f Assets/GhostPaste.png ]]; then
+    swift -module-cache-path .build/icon-modules scripts/generate-icon.swift Assets/GhostPaste.png
+fi
+
+if (( regen_icons )) || [[ ! -f "$app_icns" ]] || [[ Assets/GhostPaste.png -nt "$app_icns" ]] || [[ scripts/package-icon.py -nt "$app_icns" ]]; then
+    build_icns Assets/GhostPaste.png ".build/GhostPaste.iconset" "$app_icns"
+fi
+
+if (( regen_icons )) || [[ ! -f "$doc_icns" ]] || [[ Assets/GhostPaste.png -nt "$doc_icns" ]] || [[ scripts/generate-doc-icon.swift -nt "$doc_icns" ]] || [[ scripts/package-icon.py -nt "$doc_icns" ]]; then
+    swift -module-cache-path .build/icon-modules scripts/generate-doc-icon.swift Assets/GhostPaste.png .build/GhostPasteDoc.png
+    build_icns .build/GhostPasteDoc.png ".build/GhostPasteDoc.iconset" "$doc_icns"
+fi
+
 cp Assets/GhostPaste.png "$app/Contents/Resources/GhostPaste.png"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -74,4 +112,17 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 xcrun strip -S -x "$app/Contents/MacOS/GhostPaste"
 codesign --force --sign - "$app"
-echo "Built $app"
+codesign --verify --deep --strict "$app"
+echo "Built $app ($version)"
+
+if (( install_app )); then
+    pkill -x GhostPaste 2>/dev/null || true
+    sleep 0.5
+    rm -rf /Applications/GhostPaste.app
+    ditto "$app" /Applications/GhostPaste.app
+    codesign --verify --deep --strict /Applications/GhostPaste.app
+    echo "Installed /Applications/GhostPaste.app ($version)"
+    if (( launch_app )); then
+        open -a /Applications/GhostPaste.app
+    fi
+fi

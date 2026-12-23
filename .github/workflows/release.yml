@@ -8,22 +8,35 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify tag matches VERSION
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION (${version})"
+            exit 1
+          fi
       - name: Run Swift tests
         timeout-minutes: 10
         run: swift test --disable-sandbox
       - name: Build app bundle
         run: zsh ./scripts/build-app.sh
-      - name: Package release archive
+      - name: Package and publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(cat VERSION)
+          version=$(tr -d '[:space:]' < VERSION)
           tag="${GITHUB_REF_NAME}"
           zip_name="GhostPaste-${version}-macos-arm64.zip"
           sums_name="GhostPaste-${version}-SHA256SUMS.txt"
@@ -33,3 +46,31 @@ jobs:
           gh release create "${tag}" "dist-release/${zip_name}" "dist-release/${sums_name}" \
             --title "GhostPaste ${tag}" \
             --generate-notes
+      - name: Update Homebrew Cask on main
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          sha=$(awk '{print $1}' "dist-release/GhostPaste-${version}-SHA256SUMS.txt")
+          git fetch origin main
+          git checkout -B main origin/main
+          python3 - "$version" "$sha" <<'PY'
+          import re, sys
+          from pathlib import Path
+          version, sha = sys.argv[1], sys.argv[2]
+          path = Path("Casks/ghostpaste.rb")
+          text = path.read_text()
+          text = re.sub(r'version "[^"]+"', f'version "{version}"', text, count=1)
+          text = re.sub(r'sha256 "[^"]+"', f'sha256 "{sha}"', text, count=1)
+          path.write_text(text)
+          PY
+          if git diff --quiet Casks/ghostpaste.rb; then
+            echo "Casks/ghostpaste.rb already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/ghostpaste.rb
+          git commit -m "Update Homebrew cask to v${version} [skip ci]"
+          git push origin main
