@@ -188,7 +188,7 @@ final class AppPreferences {
         let savedUnmaskHotkey = UserDefaults.standard.string(forKey: "quickUnmaskHotkey").flatMap(QuickUnmaskHotkey.init(rawValue:))
         self.quickUnmaskHotkey = savedUnmaskHotkey ?? .ctrlOptionU
         let savedShowWindowHotkey = UserDefaults.standard.string(forKey: "showWindowHotkey").flatMap(ShowWindowHotkey.init(rawValue:))
-        self.showWindowHotkey = savedShowWindowHotkey ?? .ctrlOptionG
+        self.showWindowHotkey = savedShowWindowHotkey ?? .ctrlOptionShiftG
         self.smartPlaceholderNaming = UserDefaults.standard.object(forKey: "smartPlaceholderNaming") as? Bool ?? true
         self.wrapPlaceholdersWithBrackets = UserDefaults.standard.object(forKey: "wrapPlaceholdersWithBrackets") as? Bool ?? true
         self.localAIAssist = UserDefaults.standard.bool(forKey: "localAIAssist")

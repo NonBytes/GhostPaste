@@ -335,15 +335,17 @@ import Testing
 }
 
 @Test func showWindowHotkeyDefaultsAndModifiers() {
+    #expect(ShowWindowHotkey.ctrlOptionShiftG.title == "⌃⌥⇧G")
     #expect(ShowWindowHotkey.ctrlOptionG.title == "⌃⌥G")
     #expect(ShowWindowHotkey.off.title == "Off")
     #expect(ShowWindowHotkey.off.modifiers == 0)
+    #expect(ShowWindowHotkey.ctrlOptionShiftG.modifiers != ShowWindowHotkey.ctrlOptionG.modifiers)
     for option in ShowWindowHotkey.allCases where option != .off {
         #expect(option.modifiers != 0)
         #expect(option.title.hasSuffix("G"))
     }
-    #expect(ShowWindowHotkey.ctrlOptionG.keyCode != QuickMaskHotkey.ctrlOptionM.keyCode)
-    #expect(ShowWindowHotkey.ctrlOptionG.keyCode != QuickUnmaskHotkey.ctrlOptionU.keyCode)
+    #expect(ShowWindowHotkey.ctrlOptionShiftG.keyCode != QuickMaskHotkey.ctrlOptionM.keyCode)
+    #expect(ShowWindowHotkey.ctrlOptionShiftG.keyCode != QuickUnmaskHotkey.ctrlOptionU.keyCode)
 }
 
 @Test func localAIParseSuggestionsFiltersHallucinationsAndSanitizesLabels() {

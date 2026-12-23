@@ -2,7 +2,7 @@
 
 ## 1.1.6 — 2026-12-23
 
-- Add configurable global **Show Window Hotkey** (`ShowWindowHotkey`, default `⌃⌥G`, options `Off`, `⌃⌥G`, `⌃⇧G`, `⌥⇧G`, `⌘⌥G`) in **Settings → Menu Bar & Quick Mask** to bring GhostPaste back to the foreground when running in the background or minimized.
+- Add configurable global **Show Window Hotkey** (`ShowWindowHotkey`, default `⌃⌥⇧G`, options `Off`, `⌃⌥⇧G`, `⌃⌥G`, `⌃⇧G`, `⌥⇧G`, `⌘⌥G`) in **Settings → Menu Bar & Quick Mask** to bring GhostPaste back to the foreground when running in the background or minimized.
 - Unify main window restoration in `RedactLensAppDelegate.showMainWindow()` (restores Dock activation policy, unhides, deminiaturizes, brings forward, or reopens the window) and show the active shortcut on the Menu Bar **Show GhostPaste** item.
 
 ## 1.1.5 — 2026-12-23

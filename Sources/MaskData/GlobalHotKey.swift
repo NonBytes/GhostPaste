@@ -4,6 +4,7 @@ import Foundation
 enum HotkeyCombo: String, CaseIterable, Sendable {
     case off
     case ctrlOption
+    case ctrlOptionShift
     case ctrlShift
     case optionShift
     case cmdOption
@@ -12,6 +13,7 @@ enum HotkeyCombo: String, CaseIterable, Sendable {
         switch self {
         case .off: 0
         case .ctrlOption: UInt32(controlKey | optionKey)
+        case .ctrlOptionShift: UInt32(controlKey | optionKey | shiftKey)
         case .ctrlShift: UInt32(controlKey | shiftKey)
         case .optionShift: UInt32(optionKey | shiftKey)
         case .cmdOption: UInt32(cmdKey | optionKey)
@@ -22,6 +24,7 @@ enum HotkeyCombo: String, CaseIterable, Sendable {
         switch self {
         case .off: "Off"
         case .ctrlOption: "⌃⌥"
+        case .ctrlOptionShift: "⌃⌥⇧"
         case .ctrlShift: "⌃⇧"
         case .optionShift: "⌥⇧"
         case .cmdOption: "⌘⌥"
@@ -79,6 +82,7 @@ enum QuickUnmaskHotkey: String, CaseIterable, Identifiable, Sendable {
 
 enum ShowWindowHotkey: String, CaseIterable, Identifiable, Sendable {
     case off
+    case ctrlOptionShiftG
     case ctrlOptionG
     case ctrlShiftG
     case optionShiftG
@@ -89,6 +93,7 @@ enum ShowWindowHotkey: String, CaseIterable, Identifiable, Sendable {
     var combo: HotkeyCombo {
         switch self {
         case .off: .off
+        case .ctrlOptionShiftG: .ctrlOptionShift
         case .ctrlOptionG: .ctrlOption
         case .ctrlShiftG: .ctrlShift
         case .optionShiftG: .optionShift
