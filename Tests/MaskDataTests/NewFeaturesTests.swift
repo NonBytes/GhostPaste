@@ -238,21 +238,30 @@ final class NewFeaturesTests: XCTestCase {
     }
 
     @MainActor
-    func testAppDelegateCancelsTerminateUnlessAllowed() {
+    func testAppDelegateCancelsTerminateUnlessAllowed() async {
         let prevAllow = RedactLensAppDelegate.allowQuit
         let prevHide = RedactLensAppDelegate.hideDockWhenClosed
+        let prevPrompt = RedactLensAppDelegate.presentClosePrompt
         defer {
             RedactLensAppDelegate.allowQuit = prevAllow
             RedactLensAppDelegate.hideDockWhenClosed = prevHide
+            RedactLensAppDelegate.presentClosePrompt = prevPrompt
         }
+
+        var promptCount = 0
+        RedactLensAppDelegate.presentClosePrompt = { promptCount += 1 }
 
         let delegate = RedactLensAppDelegate()
         RedactLensAppDelegate.hideDockWhenClosed = false
         RedactLensAppDelegate.allowQuit = false
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+        await Task.yield()
+        XCTAssertEqual(promptCount, 1)
 
         RedactLensAppDelegate.allowQuit = true
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
+        await Task.yield()
+        XCTAssertEqual(promptCount, 1)
     }
 
     func testUnmaskReplyRestoresPlaceholdersInSinglePassWithoutDoubleSubstitution() {

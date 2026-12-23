@@ -485,6 +485,7 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     @MainActor static var hideDockWhenClosed = false
     @MainActor static var hasFittedInitialWindow = false
     @MainActor static var confirmSaveIfDirty: () -> Bool = { true }
+    @MainActor static var presentClosePrompt: () -> Void = { promptCloseOrBackground() }
 
     @MainActor static func consumePendingURLs() -> [URL] {
         let urls = pendingURLs
@@ -502,6 +503,8 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     }
 
     @MainActor static func promptCloseOrBackground() {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+              NSClassFromString("XCTestCase") == nil else { return }
         let alert = NSAlert()
         alert.messageText = "Close GhostPaste?"
         alert.informativeText = "Choose whether to quit GhostPaste completely or keep it running in the Menu Bar."
@@ -567,7 +570,7 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
             return .terminateNow
         }
         Task { @MainActor in
-            Self.promptCloseOrBackground()
+            Self.presentClosePrompt()
         }
         return .terminateCancel
     }
@@ -577,7 +580,7 @@ final class RedactLensAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
             return true
         }
         MainActor.assumeIsolated {
-            Self.promptCloseOrBackground()
+            Self.presentClosePrompt()
         }
         return false
     }

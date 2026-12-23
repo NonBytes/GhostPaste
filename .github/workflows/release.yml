@@ -11,12 +11,13 @@ permissions:
 jobs:
   release:
     runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Run Swift tests
         run: swift test --disable-sandbox
       - name: Build app bundle
-        run: bash ./scripts/build-app.sh
+        run: zsh ./scripts/build-app.sh
       - name: Package release archive
         env:
           GH_TOKEN: ${{ github.token }}
